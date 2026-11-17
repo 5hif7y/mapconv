@@ -60,9 +60,13 @@ PROFILES = {
         "process": "CrimeCraft",
         "map_dir": ("CrimeCraftGame", "CookedPC", "Maps"),
         "map_ext": ".ccmap",
-        # The ini files this build ships are packed, so there is no log to follow: the
-        # readiness signal is the game window appearing and staying up.
-        "log": None,
+        # The ini files in the install are packed, but the engine still writes its own log
+        # to the user's profile, and that log names the world it brought up. It is the
+        # ground truth: the briefing screen is the same for every solo map, so a frame
+        # proves the game is running but not which map it loaded.
+        # The profile is the Windows user's, which is not this process's home: the harness
+        # runs as root under WSL, and `~` would name a directory the game never writes to.
+        "log": "/mnt/c/Users/Shifty/Documents/My Games/CrimeCraft/CrimeCraftGame/Logs/Launch.log",
         "ready": (),
         "settle": 20,
         "needs_manifest_patch": True,
@@ -152,23 +156,41 @@ using System; using System.Runtime.InteropServices;
 public class Win {
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+ [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
  public struct RECT { public int Left, Top, Right, Bottom; }
 }
 "@
 $p = Get-Process -Name $Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { Write-Output 'noproc'; exit 1 }
 $h = $p.MainWindowHandle
+# CopyFromScreen copies the desktop, so anything in front of the game wins -- and a window
+# cannot raise itself while another process owns the foreground, which is exactly the case
+# when the harness runs from a terminal. PrintWindow asks the window for its own pixels.
+[Win]::ShowWindow($h, 9) | Out-Null
 [Win]::SetForegroundWindow($h) | Out-Null
-Start-Sleep -Milliseconds 500
+Start-Sleep -Milliseconds 400
 $r = New-Object Win+RECT
 [Win]::GetWindowRect($h, [ref]$r) | Out-Null
 $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
 if ($w -le 0 -or $hh -le 0) { Write-Output 'norect'; exit 1 }
 $bmp = New-Object System.Drawing.Bitmap $w, $hh
 $g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+$dc = $g.GetHdc()
+$printed = [Win]::PrintWindow($h, $dc, 2)   # 2 = PW_RENDERFULLCONTENT
+$g.ReleaseHdc($dc)
+$how = 'printwindow'
+if (-not $printed) {
+  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+  $how = 'screen'
+}
+# A window that refuses to render itself gives a black bitmap; say so instead of calling it
+# a loaded map.
+$sample = 0; $lit = 0
+for ($y = 0; $y -lt $hh; $y += 23) { for ($x = 0; $x -lt $w; $x += 23) {
+  $c = $bmp.GetPixel($x, $y); if (($c.R + $c.G + $c.B) -gt 15) { $lit++ }; $sample++ } }
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Bmp)
-Write-Output "$w x $hh"
+Write-Output "$w x $hh $how lit $lit/$sample"
 """
 
 
@@ -200,7 +222,7 @@ def win_path(path):
     return absolute.replace("/", "\\")
 
 
-def run_powershell(script, args, name="capture.ps1"):
+def run_powershell(script, args, name="capture.ps1", timeout=180):
     """Run a script through Windows PowerShell. The script has to live on a path Windows can
     open, so it goes in a directory both worlds see and is removed afterwards."""
     path = windows_temp(name)
@@ -209,7 +231,7 @@ def run_powershell(script, args, name="capture.ps1"):
     command = [windows_tool("WindowsPowerShell\\v1.0\\powershell.exe") if False else "powershell.exe",
                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", win_path(path)]
     command.extend(args)
-    result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     try:
         os.remove(path)
     except OSError:
@@ -246,8 +268,14 @@ def read_bmp(path):
     if bits not in (24, 32):
         raise ValueError("unsupported BMP depth %d" % bits)
     stride = ((width * bits // 8) + 3) & ~3
+    # A positive height means the rows are stored bottom-up, which is the usual case; a
+    # negative one means top-down. Either way the caller gets pixels with row 0 at the top,
+    # because a region of interest is named in image coordinates.
+    rows = list(range(abs(height)))
+    if height > 0:
+        rows.reverse()
     pixels = []
-    for y in range(abs(height)):
+    for y in rows:
         row = offset + y * stride
         for x in range(abs(width)):
             base = row + x * (bits // 8)
@@ -319,7 +347,7 @@ def wait_for_window(process_name, seconds):
     sixteen minutes measuring nothing.
     """
     result = run_powershell(WAIT_PS, ["-Process", process_name, "-Seconds", str(int(seconds))],
-                            name="wait.ps1")
+                            name="wait.ps1", timeout=seconds + 60)
     detail = (result.stdout.strip().splitlines() or [""])[-1]
     return result.returncode == 0 and "x" in detail, detail
 

@@ -186,3 +186,55 @@ What the smoke test does **not** prove: CrimeCraft's briefing waits for the fire
 a synthetic click does not start the round (the game ignores it), so the frame it judges is
 the briefing — map loaded, HUD drawn — and not gameplay. Starting the round automatically
 needs the game's own input path, which is still open.
+
+## One row per map: `tools/game_matrix.py`
+
+`game_smoke.py` answers for one map; `game_matrix.py` answers for every map of a game and
+keeps the answer on disk, because the two corpora take hours and a run that dies at map 90
+must not lose the first 89.
+
+```bash
+python3 tools/game_matrix.py --game cc   --parse     # mapconv audit, all 218 maps
+python3 tools/game_matrix.py --game cc   --run       # launch each in CrimeCraft (resumable)
+python3 tools/game_matrix.py --game csso --run
+python3 tools/game_matrix.py --game cc   --table [--md]
+python3 tools/game_matrix.py --game cc   --probe frame.bmp   # the signature numbers of a frame
+```
+
+Rows go to `matrix_<game>.jsonl` and a row is only written after its column is measured, so
+`--run` skips what is already there unless `--again` says otherwise.
+
+Measured on 2026-11-17 (§ `TABLA-MAPAS.md`): **CrimeCraft 218 maps, 218 read, 153 load;
+CSSO 64 maps, 64 read, 64 load.**
+
+### What the verdict is, and what it is not
+
+The verdict is the **engine's own log line**, not a window and not a picture:
+
+| Game | Loaded means | Failed means |
+| --- | --- | --- |
+| CrimeCraft | `Bringing World <map>.TheWorld up for play` | `Executing UObject::StaticShutdownAfterError`, or the process gone before a frame |
+| CSSO | `Map: <map>` | `map load failed: ... not found or invalid` |
+
+Three measurements forced that:
+
+1. **CrimeCraft's briefing is the game *mode*'s, not the map's.** Every solo map shows the
+   same "Stockpile" text, so a frame proves the game is running but says nothing about which
+   map it loaded — identical numbers for maps that are nothing alike. The engine log, in
+   `%USERPROFILE%\Documents\My Games\CrimeCraft\CrimeCraftGame\Logs\Launch.log`, names the
+   world; the file is rotated to `Launch-backup-<timestamp>.log` at each start, which is also
+   how the rows already measured were re-derived from the logs of runs that had finished.
+2. **CSSO's MOTD panel draws the map's own preview image over the world**, and three maps
+   (`cs_havana`, `ar_lunacy_go`, `cs_agency_go`) have dark previews: they were being called
+   failures for being dark while the log said `Map: cs_havana` and the frame plainly showed a
+   street. The frame is evidence now, not the verdict.
+3. **A frame is not a window.** `CopyFromScreen` photographs the desktop, so anything in
+   front of the game wins — a terminal covering the game produced a "game frame" full of shell
+   output, which is why every CrimeCraft map looked like it failed. The capture asks the window
+   for its own pixels with `PrintWindow(PW_RENDERFULLCONTENT)` now, with the screen grab kept
+   as a fallback.
+
+Also fixed while measuring: `read_bmp` was returning rows bottom-up (BMP's usual order, which
+the judge did not care about but which put every named region of interest in the wrong place),
+and the wait for a game window could outlive the subprocess timeout that wrapped it, so one
+hung PowerShell call ended a whole corpus run instead of one map's row.
