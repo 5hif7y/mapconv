@@ -62,7 +62,8 @@ audit only:
 Supported formats:
   vmf   Source 1 Valve Map Format (text)
   bsp   compiled map (import only): Source 1, id Tech 3 (Quake 3, RTCW, ET, Jedi
-        Academy, FAKK2); the signature decides
+        Academy, FAKK2), GoldSrc, Call of Duty; the signature decides
+  bproc Doom 3 BFG compiled drawing (import only)
   t3d   Unreal Engine 3 T3D text interchange
   ccmap Unreal Engine 3 cooked package (import only)
   map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)

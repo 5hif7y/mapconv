@@ -36,6 +36,8 @@ Format :: enum {
 	GoldSrc_BSP,
 	// Compiled Call of Duty map, IBSP 59. Import only.
 	CoD1_BSP,
+	// Compiled drawing of a Doom 3 BFG map. Import only.
+	Doom3_PROC,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -62,6 +64,8 @@ format_name :: proc(f: Format) -> string {
 		return "goldsrc-bsp"
 	case .CoD1_BSP:
 		return "cod1-bsp"
+	case .Doom3_PROC:
+		return "idtech4-proc"
 	}
 	return "unknown"
 }

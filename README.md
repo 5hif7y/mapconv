@@ -76,7 +76,11 @@ brushes, missing materials) without writing anything.
 | Source 1 BSP (`.bsp`, version 20) | yes | no | world brushes reconstructed from the BSP tree, brush entities read from the brush lumps; displacements and baked data reported |
 | Unreal Engine 3 T3D (`.t3d`) | yes | yes | actors, brushes, polygons, surface flags, materials, unknown properties preserved |
 | CrimeCraft cooked packages (`.ccmap`/`.ccpk`) | brush volumes + BSP solids + actors | no | summary and tables, `UPolys` brush polygons, convex BSP solids, actors as entities (`StaticMeshActor` -> `prop_static`, lights -> `light` with `_light`). `extract` writes inline texture mips as DDS and static mesh LODs as OBJ; with `--content` it also resolves mesh imports to their `.ccpk` and writes SMD + QC. Materials are not converted |
-| GoldSrc `.map`, Valve 220 | no | no | format identifiers reserved; no adapter yet |
+| Quake family `.map` (Quake 3 and relatives, GoldSrc Valve 220, Doom 3) | yes | yes | brushes, curves, entities; see [quake-map.md](docs/formats/quake-map.md) |
+| id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [idtech3-bsp.md](docs/formats/idtech3-bsp.md) |
+| GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [goldsrc-bsp.md](docs/formats/goldsrc-bsp.md) |
+| Call of Duty BSP (IBSP 59) | yes | no | [cod1-bsp.md](docs/formats/cod1-bsp.md) |
+| Doom 3 BFG `.bproc` | yes | no | drawn triangles; [idtech4.md](docs/formats/idtech4.md) |
 | Source 2, other engines | no | no | separate research |
 
 ## What is implemented
@@ -217,7 +221,6 @@ Next, in rough order:
       graphs to Source materials; run the generated QC through studiomdl.
 - [ ] Unreal CSG evaluation/reconstruction for subtractive brushes when targeting
       brush-based formats.
-- [ ] GoldSrc `.map` / Valve 220 adapter.
 - [ ] Class-scoped property rules and game-specific entity tables.
 - [ ] Entity I/O (Source `target`/`outputs`, Unreal `Event`/`Tag` graphs).
 - [ ] Material profile tables and resource reference resolution.

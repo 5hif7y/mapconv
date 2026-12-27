@@ -21,7 +21,7 @@ canonical_meters = to_canonical * (native_position / units_per_meter)
 | --- | --- | --- | --- | --- |
 | `source1` | right | `1 / 0.0254` = 39.3700787 | identity | Source 1 unit = 1 inch |
 | `unreal3` | left | `50` | `diag(1, -1, 1)` | UE3 unit = 2 cm (measured, see `xform.unreal_3`), +X forward, +Y right |
-| `goldsrc`, `idtech3`, `idtech4` | right | as `source1` | identity | same axes as Source; one inch per unit is **assumed**, not measured yet |
+| `goldsrc`, `idtech3`, `idtech4` | right | as `source1` | identity | same axes as Source. Measured in GoldSrc: its player box is 32 x 32 x 72, as in Source. Assumed in the other two |
 
 `unreal3` mirrors Y when expressed in a right-handed frame, hence the reflection.
 

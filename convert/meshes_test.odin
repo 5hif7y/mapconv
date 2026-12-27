@@ -85,3 +85,29 @@ test_the_sun_of_call_of_duty_becomes_light_environment :: proc(t: ^testing.T) {
 	testing.expect_value(t, light, "255 128 0 255")
 	testing.expect_value(t, sky, "255 128 0 281")
 }
+
+@(test)
+test_curves_over_the_limit_become_triangles :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Doom3_MAP, xform.id_tech_4())
+	for i in 0 ..< MAX_DISPLACEMENTS + 5 {
+		p := ir.Patch{id = "p", width = 3, height = 3, material = "base/trim"}
+		size := i < 5 ? 1.0 : 32.0
+		for y in 0 ..< 3 {
+			for x in 0 ..< 3 {
+				append(&p.points, ir.Patch_Point{{f64(x) * size, f64(y) * size, 0}, {f64(x) / 2, f64(y) / 2}})
+			}
+		}
+		append(&doc.world.patches, ir.add_patch(&doc, p))
+	}
+	d := diag.init()
+	spare_patches_to_meshes(&doc, &d)
+	testing.expect_value(t, len(doc.world.patches), MAX_DISPLACEMENTS)
+	testing.expect_value(t, len(doc.world.meshes), 5)
+	mesh := doc.meshes[0]
+	testing.expect_value(t, len(mesh.indices), 4 * 4 * 6)
+	// The small ones go, and the front of a patch stays the front.
+	testing.expect_value(t, mesh.vertices[24].position, geom.Vec3{2, 2, 0})
+	testing.expect_value(t, mesh.vertices[0].normal, geom.Vec3{0, 0, 1})
+	a, b, c := mesh.vertices[mesh.indices[0]].position, mesh.vertices[mesh.indices[1]].position, mesh.vertices[mesh.indices[2]].position
+	testing.expect(t, geom.cross(geom.sub(b, a), geom.sub(c, a)).z > 0)
+}

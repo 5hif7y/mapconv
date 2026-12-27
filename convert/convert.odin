@@ -15,6 +15,7 @@ import "../diag"
 import "../geom"
 import "../ir"
 import "../cod1bsp"
+import "../d4proc"
 import "../hlbsp"
 import "../q3bsp"
 import "../quake"
@@ -66,6 +67,8 @@ format_from_extension :: proc(path: string) -> ir.Format {
 		return .UE3_Package
 	case strings.has_suffix(lower, ".map"):
 		return .Quake3_MAP
+	case strings.has_suffix(lower, ".bproc"):
+		return .Doom3_PROC
 	}
 	return .Unknown
 }
@@ -165,7 +168,7 @@ engine_of :: proc(f: ir.Format) -> Engine {
 		return .GoldSrc
 	case .Quake3_MAP, .Quake3_BSP, .CoD1_BSP:
 		return .IdTech3
-	case .Doom3_MAP:
+	case .Doom3_MAP, .Doom3_PROC:
 		return .IdTech4
 	case .Unreal_T3D, .UE3_Package:
 		return .Unreal
@@ -186,6 +189,8 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 		return quake.frame_of(.Valve_220)
 	case .CoD1_BSP:
 		return quake.frame_of(.Quake3_MAP)
+	case .Doom3_PROC:
+		return quake.frame_of(.Doom3_MAP)
 	}
 	return xform.source_1()
 }
@@ -217,6 +222,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		return cod1bsp.import_document(data, source_path)
+	case .Doom3_PROC:
+		return d4proc.import_document(data, source_path)
 	case:
 		diag.err(&d, "convert.unsupported-source", ir.concat("no importer for format ", ir.format_name(format)), source_path)
 		doc := ir.init_document(.Unknown, xform.source_1())
@@ -369,6 +376,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		res.doc, res.diagnostics = cod1bsp.import_document(data, source_path)
+	case .Doom3_PROC:
+		res.doc, res.diagnostics = d4proc.import_document(data, source_path)
 	case:
 		return res
 	}
@@ -430,6 +439,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	}
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
 		center_world(&res.doc, &res.diagnostics)
+	}
+	if opts.models && res.target_format == .Source_VMF {
+		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}
 	if opts.models && res.target_format == .Source_VMF && len(res.doc.meshes) > 0 {
 		res.models = meshes_to_models(&res.doc, source_path, &res.diagnostics)

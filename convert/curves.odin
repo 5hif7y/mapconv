@@ -1,6 +1,7 @@
 package convert
 
 import "core:fmt"
+import "core:slice"
 import "../diag"
 import "../geom"
 import "../ir"
@@ -366,4 +367,90 @@ grid_to_patch :: proc(face: ^ir.Face, number: int) -> ir.Patch {
 		}
 	}
 	return p
+}
+
+// spare_patches_to_meshes tessellates the curves that do not fit in Source's displacement
+// limit, starting with those that cover the least for what they cost.
+spare_patches_to_meshes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	total := displacement_count(doc, 1)
+	if total <= MAX_DISPLACEMENTS {
+		return
+	}
+	Cost :: struct {
+		patch, pieces: int,
+		worth:         f64,
+	}
+	list := make([]Cost, len(doc.patches))
+	defer delete(list)
+	for &p, i in doc.patches {
+		pieces := (p.width - 1) / 2 * ((p.height - 1) / 2)
+		area := 0.0
+		for y in 0 ..< p.height - 1 {
+			for x in 0 ..< p.width - 1 {
+				a, b := p.points[y * p.width + x].position, p.points[y * p.width + x + 1].position
+				c, d := p.points[(y + 1) * p.width + x + 1].position, p.points[(y + 1) * p.width + x].position
+				area += geom.length(geom.cross(geom.sub(c, a), geom.sub(d, b))) / 2
+			}
+		}
+		list[i] = {i, pieces, area / f64(pieces)}
+	}
+	slice.sort_by(list, proc(a, b: Cost) -> bool {
+		return a.worth != b.worth ? a.worth < b.worth : a.patch < b.patch
+	})
+	moved := make([]bool, len(doc.patches))
+	defer delete(moved)
+	count := 0
+	for c in list {
+		if total <= MAX_DISPLACEMENTS {
+			break
+		}
+		moved[c.patch] = true
+		total -= c.pieces
+		count += 1
+	}
+	take :: proc(doc: ^ir.Document, e: ^ir.Entity, moved: []bool) {
+		kept := 0
+		for i in e.patches {
+			if !moved[i] {
+				e.patches[kept] = i
+				kept += 1
+				continue
+			}
+			append(&e.meshes, ir.add_mesh(doc, tessellate(&doc.patches[i])))
+		}
+		resize(&e.patches, kept)
+	}
+	take(doc, &doc.world, moved)
+	for &e in doc.entities {
+		take(doc, &e, moved)
+	}
+	diag.info(dg, "convert.patches-to-meshes", fmt.aprintf("%d small curve(s) over Source's %d displacements are written as triangles", count, MAX_DISPLACEMENTS))
+}
+
+// tessellate cuts every piece of a patch in four steps each way.
+tessellate :: proc(p: ^ir.Patch) -> ir.Mesh {
+	STEPS :: 4
+	mesh := ir.Mesh{id = p.id, role = .Both}
+	columns, rows := (p.width - 1) / 2 * STEPS, (p.height - 1) / 2 * STEPS
+	for y in 0 ..= rows {
+		for x in 0 ..= columns {
+			u, v := f64(x) / STEPS, f64(y) / STEPS
+			at := patch_at(p, u, v)
+			E :: 1.0 / 64
+			across := geom.sub(patch_at(p, min(u + E, f64(columns) / STEPS), v).position, patch_at(p, max(u - E, 0), v).position)
+			along := geom.sub(patch_at(p, u, min(v + E, f64(rows) / STEPS)).position, patch_at(p, u, max(v - E, 0)).position)
+			// Zero where the curve closes to a point; the writer then uses the triangle's.
+			normal, _ := geom.normalize(geom.cross(across, along))
+			append(&mesh.vertices, ir.Mesh_Vertex{at.position, normal, at.st, {255, 255, 255, 255}})
+		}
+	}
+	for y in 0 ..< rows {
+		for x in 0 ..< columns {
+			a := u32(y * (columns + 1) + x)
+			b, c, d := a + 1, a + u32(columns) + 2, a + u32(columns) + 1
+			append(&mesh.indices, a, b, c, a, c, d)
+		}
+	}
+	append(&mesh.sections, ir.Mesh_Section{p.material, 0, len(mesh.indices)})
+	return mesh
 }

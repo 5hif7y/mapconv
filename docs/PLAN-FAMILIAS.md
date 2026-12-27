@@ -17,10 +17,10 @@ The state of each row is kept up to date here.
 | IBSP 46 (Q3), 47 (RTCW, ET) | compiled, complete | polygons, meshes | control points kept | baked into meshes | text | **reads** |
 | RBSP 1 (Jedi Academy) | as IBSP | as IBSP, 4 light layers | as IBSP | baked | text | **reads** |
 | FAKK 12 (FAKK2) | as IBSP | as IBSP | as IBSP | baked, `.tik` by entity | text | **reads** |
-| BSP 30 (GoldSrc) | **none**: a BSP tree and clip hulls | polygons | none | entity `model` key | text | planned |
-| IBSP 59 (CoD1) | compiled | triangle soups | tessellated by the compiler | xmodel by entity | text | planned |
-| Doom 3 `.map` | authored (`brushDef3`) | from the brushes | `patchDef2`, `patchDef3` | entity `model` key | text | **reads and writes**, no real data measured |
-| Doom 3 `.proc` | none | triangles per area | tessellated | entity `model` key | none | planned |
+| BSP 30 (GoldSrc) | **none**: rebuilt from the BSP tree | polygons | none | entity `model` key | text | **reads** |
+| IBSP 59 (CoD1) | compiled, complete | triangle soups | control points kept, without texture | xmodel by entity | text | **reads** |
+| Doom 3 `.map` | authored (`brushDef3`) | from the brushes | `patchDef2`, `patchDef3` | entity `model` key | text | **reads and writes** |
+| Doom 3 BFG `.bproc` | none | triangles per area | tessellated | entity `model` key | none | **reads** |
 | X-Ray `level`, `level.geom` | **none** | triangle meshes, instanced trees | none | visuals, spawn objects | none | planned |
 | X-Ray `level.cform` | **none** | collision triangles | none | none | none | planned |
 | X-Ray `level.spawn` | shapes | none | none | visual names | binary packets | planned |
@@ -52,7 +52,7 @@ Never in silence: each fallback has a diagnostic code and a count.
 | --- | --- | --- | --- |
 | Quake 3 `.map` | `patchDef2`, exact | left out, reported; exported as a model by `extract` | patch grid |
 | Valve 220 | left out, reported | left out, reported | left out, reported |
-| VMF | displacement on a carrier brush | model (`prop_static`) through `extract` | displacement |
+| VMF | displacement on a carrier brush | model (`prop_static`) with `--models` | displacement |
 | T3D | left out, reported | static mesh reference | left out, reported |
 
 ## Class names between engines

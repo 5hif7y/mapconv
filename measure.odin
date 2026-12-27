@@ -11,6 +11,7 @@ package main
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -19,6 +20,7 @@ import "core:strings"
 import "bsp"
 import "diag"
 import "cod1bsp"
+import "d4proc"
 import "hlbsp"
 import "q3bsp"
 import "ue3"
@@ -209,6 +211,23 @@ measure_one :: proc(path: string) -> Measure {
 		return measure
 	}
 
+	if strings.equal_fold(filepath.ext(path), ".bproc") {
+		measure.format = strings.clone("bproc")
+		arena: virtual.Arena
+		if virtual.arena_init_growing(&arena) != nil {
+			return measure
+		}
+		defer virtual.arena_destroy(&arena)
+		_, reason := d4proc.read(data, virtual.arena_allocator(&arena))
+		if reason != "" {
+			fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			measure.uninterpreted = measure.bytes
+		} else {
+			measure.interpreted = measure.bytes
+		}
+		return measure
+	}
+
 	if strings.equal_fold(filepath.ext(path), ".map") {
 		measure.format = strings.clone("map")
 		measure_map(data, &measure)
@@ -277,7 +296,7 @@ walk_corpus :: proc(dir: string, out: ^[dynamic]Measure) {
 		}
 		extension := filepath.ext(path)
 		switch extension {
-		case ".bsp", ".BSP", ".map", ".ccmap", ".ccpk", ".u":
+		case ".bsp", ".BSP", ".map", ".bproc", ".ccmap", ".ccpk", ".u":
 			append(out, measure_one(path))
 		}
 	}
