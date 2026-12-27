@@ -450,7 +450,7 @@ is_strip :: proc(p: ^ir.Patch) -> bool {
 		for x := 0; x + 2 < p.width; x += 2 {
 			a, b, c := p.points[y * p.width + x].position, p.points[y * p.width + x + 2].position, p.points[(y + 2) * p.width + x].position
 			across, along := geom.length(geom.sub(b, a)), geom.length(geom.sub(c, a))
-			if min(across, along) < 12 && max(across, along) > 16 * min(across, along) {
+			if min(across, along) < 20 && max(across, along) > 12 * min(across, along) {
 				return true
 			}
 		}
