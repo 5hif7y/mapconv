@@ -47,6 +47,7 @@ Options:
   --profile <name>     entity mapping profile (default, source1-to-unreal3,
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr
+  --models <dir>       write baked meshes as static props into this models directory
   --content <dir>      cooked content directory for mesh imports, or the game root
                        (or a _dir.vpk) whose VPKs resolve the materials: convert and
                        extract write each material's texture as DDS next to the output
@@ -79,6 +80,7 @@ Args :: struct {
 	profile:  string,
 	report:   string,
 	content:  string,
+	models:   string,
 	corpus:   string,
 	diff:     string,
 	quiet:    bool,
@@ -166,7 +168,7 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 		flag := argv[i]
 		need_value := proc(flag: string) -> bool {
 			switch flag {
-			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--corpus", "--diff":
+			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--models", "--corpus", "--diff":
 				return true
 			}
 			return false
@@ -201,6 +203,8 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 				args.profile = value
 			case "--report":
 				args.report = value
+			case "--models":
+				args.models = value
 			case "--content":
 				args.content = value
 			case "--corpus":
@@ -259,6 +263,10 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .Quake3_MAP, true
 	case "bsp3", "ibsp", "quake3-bsp":
 		return .Quake3_BSP, true
+	case "bsp59", "cod1-bsp":
+		return .CoD1_BSP, true
+	case "bsp30", "goldsrc-bsp":
+		return .GoldSrc_BSP, true
 	case "map220", "valve220", "goldsrc":
 		return .Valve_220, true
 	case "map4", "doom3", "idtech4":
@@ -293,6 +301,7 @@ run_convert :: proc(args: Args, text: string) {
 		profile_name     = args.profile,
 		keep_source_ids  = true,
 		report_materials = args.materials,
+		models           = args.models != "",
 	}
 	result := convert.convert_text(text, args.input, options)
 
@@ -311,6 +320,20 @@ run_convert :: proc(args: Args, text: string) {
 		os.exit(2)
 	}
 	fmt.printfln("wrote %s (%d bytes)", args.output, len(result.output))
+
+	if len(result.models) > 0 {
+		bytes := 0
+		for file in result.models {
+			path, _ := filepath.join({args.models, file.path}, context.temp_allocator)
+			_ = os.make_directory_all(filepath.dir(path))
+			if os.write_entire_file(path, file.data) != nil {
+				fmt.eprintfln("mapconv: cannot write %q", path)
+				os.exit(2)
+			}
+			bytes += len(file.data)
+		}
+		fmt.printfln("wrote %d model files (%d bytes) under %s", len(result.models), bytes, args.models)
+	}
 
 	// Converting a Source map without its textures leaves every surface named but
 	// blank, so the textures travel next to the output whenever the caller says

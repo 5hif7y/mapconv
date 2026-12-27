@@ -14,6 +14,8 @@ import "../bsp"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../cod1bsp"
+import "../hlbsp"
 import "../q3bsp"
 import "../quake"
 import "../profile"
@@ -31,6 +33,8 @@ Options :: struct {
 	keep_source_ids:  bool,
 	// report_materials emits one note per material that was preserved by name.
 	report_materials: bool,
+	// models turns baked meshes into static props and returns their files.
+	models: bool,
 }
 
 DEFAULT_OPTIONS :: Options {
@@ -42,6 +46,7 @@ Result :: struct {
 	output:        string,
 	doc:           ir.Document,
 	diagnostics:   diag.Diagnostics,
+	models:        []Model_File, // files that go with the output
 	source_format: ir.Format,
 	target_format: ir.Format,
 	// ok is false only when a hard error prevented producing output.
@@ -81,6 +86,12 @@ detect_format :: proc(path: string, contents: string) -> (format: ir.Format, by_
 			}
 			if q3bsp.detect(transmute([]u8)contents) != .None {
 				return .Quake3_BSP, false
+			}
+			if cod1bsp.detect(transmute([]u8)contents) {
+				return .CoD1_BSP, false
+			}
+			if hlbsp.detect(transmute([]u8)contents) {
+				return .GoldSrc_BSP, false
 			}
 			return .Unknown, false
 		}
@@ -150,9 +161,9 @@ engine_of :: proc(f: ir.Format) -> Engine {
 	switch f {
 	case .Source_VMF, .Source_BSP:
 		return .Source
-	case .Valve_220:
+	case .Valve_220, .GoldSrc_BSP:
 		return .GoldSrc
-	case .Quake3_MAP, .Quake3_BSP:
+	case .Quake3_MAP, .Quake3_BSP, .CoD1_BSP:
 		return .IdTech3
 	case .Doom3_MAP:
 		return .IdTech4
@@ -171,6 +182,10 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 		return xform.unreal_3()
 	case .Quake3_MAP, .Valve_220, .Doom3_MAP, .Quake3_BSP:
 		return quake.frame_of(f)
+	case .GoldSrc_BSP:
+		return quake.frame_of(.Valve_220)
+	case .CoD1_BSP:
+		return quake.frame_of(.Quake3_MAP)
 	}
 	return xform.source_1()
 }
@@ -198,6 +213,10 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return quake.import_document(contents, source_path, format)
 	case .Quake3_BSP:
 		return q3bsp.import_document(data, source_path)
+	case .GoldSrc_BSP:
+		return hlbsp.import_document(data, source_path)
+	case .CoD1_BSP:
+		return cod1bsp.import_document(data, source_path)
 	case:
 		diag.err(&d, "convert.unsupported-source", ir.concat("no importer for format ", ir.format_name(format)), source_path)
 		doc := ir.init_document(.Unknown, xform.source_1())
@@ -346,6 +365,10 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = quake.import_document(contents, source_path, res.source_format)
 	case .Quake3_BSP:
 		res.doc, res.diagnostics = q3bsp.import_document(data, source_path)
+	case .GoldSrc_BSP:
+		res.doc, res.diagnostics = hlbsp.import_document(data, source_path)
+	case .CoD1_BSP:
+		res.doc, res.diagnostics = cod1bsp.import_document(data, source_path)
 	case:
 		return res
 	}
@@ -405,6 +428,12 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if crossing && target_family != nil {
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}
+	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
+		center_world(&res.doc, &res.diagnostics)
+	}
+	if opts.models && res.target_format == .Source_VMF && len(res.doc.meshes) > 0 {
+		res.models = meshes_to_models(&res.doc, source_path, &res.diagnostics)
+	}
 	fit_target(&res)
 
 	// 3b. Source model paths. UE3 mesh references carry "<package>/<mesh>"; the
@@ -417,10 +446,23 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 					continue
 				}
 				text, is_string := prop.value.(string)
-				if !is_string || !strings.contains(text, "/") || strings.contains(text, ".") {
+				if !is_string || !strings.contains(text, "/") {
 					continue
 				}
-				path := fmt.aprintf("models/mapconv/%s.mdl", text)
+				// Other engines name their own model file; the converted one keeps its path.
+				bare := text
+				for extension in ([]string{".lwo", ".ase", ".ma", ".md3", ".mdc", ".mds", ".mdr", ".tik", ".glm"}) {
+					if len(bare) > len(extension) && strings.equal_fold(bare[len(bare) - len(extension):], extension) {
+						bare = bare[:len(bare) - len(extension)]
+					}
+				}
+				if strings.contains(bare, ".") {
+					continue
+				}
+				if bare != text {
+					bare = strings.trim_prefix(bare, "models/")
+				}
+				path := fmt.aprintf("models/mapconv/%s.mdl", bare)
 				prop.value = path
 				prop.raw = path
 			}
@@ -477,6 +519,65 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	return res
 }
 
+SOURCE_MAX_BRUSHES :: 8192
+
+// SOURCE_HALF is where Source's world ends on each axis, less some room for the compiler.
+SOURCE_HALF :: 16384.0 - 64
+
+// center_world moves a map that lies past Source's limits to the middle, when it fits.
+center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	low := [3]f64{math.INF_F64, math.INF_F64, math.INF_F64}
+	high := -low
+	grow :: proc(low, high: ^[3]f64, p: geom.Vec3) {
+		v := [3]f64{p.x, p.y, p.z}
+		for axis in 0 ..< 3 {
+			low[axis] = min(low[axis], v[axis])
+			high[axis] = max(high[axis], v[axis])
+		}
+	}
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			for p in face.winding {
+				grow(&low, &high, p)
+			}
+		}
+	}
+	for &patch in doc.patches {
+		for p in patch.points {
+			grow(&low, &high, p.position)
+		}
+	}
+	for &mesh in doc.meshes {
+		for v in mesh.vertices {
+			grow(&low, &high, v.position)
+		}
+	}
+	by: [3]f64
+	for axis in 0 ..< 3 {
+		if low[axis] >= -SOURCE_HALF && high[axis] <= SOURCE_HALF || low[axis] > high[axis] {
+			continue
+		}
+		if high[axis] - low[axis] > 2 * SOURCE_HALF {
+			diag.warn(dg, "convert.world-too-large", fmt.aprintf("the map spans %.0f units on axis %d and Source's world has 32768; vbsp will refuse it", high[axis] - low[axis], axis))
+			return
+		}
+		by[axis] = -math.round((low[axis] + high[axis]) / 2 / 64) * 64
+	}
+	shift := geom.Vec3{by.x, by.y, by.z}
+	if shift == geom.VEC3_ZERO {
+		return
+	}
+	ir.move_solids(doc, &doc.world, shift)
+	for &e in doc.entities {
+		ir.move_solids(doc, &e, shift)
+		_, placed := ir.find_property(e.props[:], "origin")
+		if placed || e.origin != geom.VEC3_ZERO || len(e.brushes) + len(e.patches) + len(e.meshes) == 0 {
+			e.origin = geom.add(e.origin, shift)
+		}
+	}
+	diag.warn(dg, "convert.world-moved", fmt.aprintf("the map lay past Source's limits and was moved by (%.0f, %.0f, %.0f)", shift.x, shift.y, shift.z))
+}
+
 // fit_target expresses curves, meshes, detail and texture units the way the target
 // format can hold them, and reports what it cannot.
 fit_target :: proc(res: ^Result) {
@@ -488,6 +589,9 @@ fit_target :: proc(res: ^Result) {
 			diag.info(dg, "convert.detail-brushes", fmt.aprintf("%d detail brush(es) gathered in one func_detail", n))
 		}
 		texel_projections(doc, dg)
+		if len(doc.brushes) > SOURCE_MAX_BRUSHES {
+			diag.warn(dg, "convert.too-many-brushes", fmt.aprintf("%d brushes; Source's compiler stops at %d", len(doc.brushes), SOURCE_MAX_BRUSHES))
+		}
 	case .Unreal_T3D:
 		texel_projections(doc, dg)
 		if len(doc.patches) > 0 {
@@ -504,13 +608,18 @@ fit_target :: proc(res: ^Result) {
 		}
 	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
 		displacements_to_patches(doc, dg)
+		if res.target_format != .Doom3_MAP {
+			if n := origin_brushes(doc, res.target_format == .Valve_220 ? "origin" : "common/origin"); n > 0 {
+				diag.info(dg, "convert.origin-brushes", fmt.aprintf("%d brush entit(ies) carry their pivot as an origin brush", n))
+			}
+		}
 	}
 	if len(doc.meshes) > 0 {
 		triangles := 0
 		for mesh in doc.meshes {
 			triangles += len(mesh.indices) / 3
 		}
-		diag.warn(dg, "convert.meshes-not-written", fmt.aprintf("%d baked mesh(es) with %d triangles are not part of a text map and were left out", len(doc.meshes), triangles))
+		diag.warn(dg, "convert.meshes-not-written", fmt.aprintf("%d baked mesh(es) with %d triangles are not part of a text map and were left out; for Source, --models writes them as props", len(doc.meshes), triangles))
 	}
 }
 

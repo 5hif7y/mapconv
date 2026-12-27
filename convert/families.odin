@@ -9,6 +9,7 @@ import "../diag"
 import "../geom"
 import "../ir"
 import "../profile"
+import "../quake"
 
 family_of :: proc(e: Engine) -> ^profile.Family {
 	#partial switch e {
@@ -46,10 +47,25 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 			places[name] = e.origin
 		}
 	}
+	if engine == .IdTech3 {
+		sun_to_source(doc, dg)
+	}
+	if engine == .IdTech4 {
+		id_tech_4_to_source(doc, dg)
+	}
 	tally: Tally
 	kept := make([dynamic]ir.Entity, 0, len(doc.entities))
+	if engine == .GoldSrc {
+		// The list of texture files on the author's disk.
+		remove_property(&doc.world.props, "wad")
+	}
 	for &entity in doc.entities {
-		if strings.equal_fold(entity.class_name, "light") || strings.equal_fold(entity.class_name, "lightJunior") || strings.equal_fold(entity.class_name, "dlight") {
+		if engine == .GoldSrc && strings.equal_fold(entity.class_name, "func_ladder") {
+			retexture(doc, &entity, "TOOLS/TOOLSINVISIBLELADDER")
+		} else if engine == .GoldSrc && strings.equal_fold(entity.class_name, "func_monsterclip") {
+			retexture(doc, &entity, "TOOLS/TOOLSNPCCLIP")
+		}
+		if strings.equal_fold(entity.class_name, "light") || (engine == .GoldSrc && strings.has_prefix(entity.class_name, "light_")) || strings.equal_fold(entity.class_name, "lightJunior") || strings.equal_fold(entity.class_name, "dlight") {
 			light_to_source(&entity, engine, places)
 		}
 		if rename(doc, f, &entity, true, &tally) {
@@ -77,13 +93,28 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 		}
 		return false
 	}
+	hidden := 0
 	for &brush in doc.brushes {
 		for &face in brush.faces {
-			changed += swap_material(f, &face.material, face.flags, engine) ? 1 : 0
+			if swap_material(f, &face.material, face.flags, engine) {
+				changed += 1
+			} else if _, unseen := ir.find_property(face.props[:], "map.hidden"); unseen {
+				// The source compiler found that nobody can see it.
+				face.material = "TOOLS/TOOLSNODRAW"
+				hidden += 1
+			}
 		}
+	}
+	if hidden > 0 {
+		diag.info(dg, "convert.hidden-sides", fmt.aprintf("%d brush side(s) the source map does not draw get the nodraw texture", hidden))
 	}
 	for &patch in doc.patches {
 		changed += swap_material(f, &patch.material, 0, engine) ? 1 : 0
+	}
+	for &mesh in doc.meshes {
+		for &section in mesh.sections {
+			changed += swap_material(f, &section.material, 0, engine) ? 1 : 0
+		}
 	}
 	if changed > 0 {
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler or sky textures renamed to Source's", changed))
@@ -135,6 +166,43 @@ from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^
 	if changed > 0 {
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler textures renamed to the target's", changed))
 	}
+}
+
+// retexture turns an entity's solids into world detail of one compiler texture.
+retexture :: proc(doc: ^ir.Document, e: ^ir.Entity, material: string) {
+	for i in e.brushes {
+		doc.brushes[i].detail = true
+		for &face in doc.brushes[i].faces {
+			face.material = material
+		}
+	}
+}
+
+// origin_brushes moves the pivot of each brush entity into a small brush, which is how
+// the Quake family writes it; an "origin" key would displace the entity there.
+origin_brushes :: proc(doc: ^ir.Document, material: string) -> (added: int) {
+	HALF :: 8.0
+	next_entity: for &e in doc.entities {
+		if e.origin == geom.VEC3_ZERO || len(e.brushes) + len(e.patches) == 0 {
+			continue
+		}
+		origin := e.origin
+		e.origin = geom.VEC3_ZERO
+		remove_property(&e.props, "origin")
+		for i in e.brushes {
+			if len(doc.brushes[i].faces) > 0 && strings.equal_fold(doc.brushes[i].faces[0].material, material) {
+				continue next_entity
+			}
+		}
+		brush := ir.make_brush(fmt.aprintf("%d", len(doc.brushes) + 1), .Add)
+		for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+			append(&brush.faces, ir.make_face({n, geom.dot(n, origin) + HALF}, quake.classic_projection(n, {0, 0}, 0, {1, 1}), material))
+		}
+		ir.derive_windings(&brush)
+		append(&e.brushes, ir.add_brush(doc, brush))
+		added += 1
+	}
+	return
 }
 
 give_to_world :: proc(doc: ^ir.Document, e: ^ir.Entity) {
@@ -195,7 +263,7 @@ set_text :: proc(e: ^ir.Entity, key, value: string) {
 	ir.push_property(&e.props, key, value, value)
 }
 
-MOVERS := []string{"func_door", "func_button", "trigger_push", "func_water"}
+MOVERS := []string{"func_door", "func_button", "trigger_push", "func_water", "func_conveyor", "momentary_door"}
 
 is_mover :: proc(class_name: string) -> bool {
 	for m in MOVERS {
@@ -241,11 +309,77 @@ direction_from_source :: proc(e: ^ir.Entity) {
 	set_text(e, "angle", value)
 }
 
+// sun_to_source reads Call of Duty's sun, which its world carries, as light_environment.
+// "sundirection" aims at the sun. The strengths are lightmap values where 1 is full
+// white; `diffusefraction` of the sun comes from the whole sky.
+sun_to_source :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	props := doc.world.props[:]
+	aim, has_sun := ir.property_string(props, "sundirection")
+	if !has_sun {
+		return
+	}
+	angles, _ := ir.parse_vec3_loose(aim)
+	number :: proc(props: []ir.Property, key: string, missing: f64) -> f64 {
+		text, ok := ir.property_string(props, key)
+		return ok ? parse_number(text) : missing
+	}
+	strength := number(props, "sunlight", 1)
+	ambient := number(props, "ambient", 0)
+	diffuse := clamp(number(props, "diffusefraction", 0), 0, 1)
+	color :: proc(props: []ir.Property, key: string, missing: geom.Vec3) -> geom.Vec3 {
+		c := missing
+		if text, ok := ir.property_string(props, key); ok {
+			c, _ = ir.parse_vec3_loose(text)
+		}
+		peak := max(c.x, c.y, c.z)
+		return peak > 0 ? geom.div(c, peak) : {1, 1, 1}
+	}
+	sun := color(props, "suncolor", {1, 1, 1})
+	sky := color(props, "sundiffusecolor", sun)
+	light :: proc(c: geom.Vec3, strength: f64) -> string {
+		return fmt.aprintf("%d %d %d %d", clamp_byte(c.x * 255), clamp_byte(c.y * 255), clamp_byte(c.z * 255), int(math.round(strength * 255)))
+	}
+	e := ir.make_entity("", "light_environment")
+	// Anywhere inside the map: the spawn points are.
+	for other in doc.entities {
+		if strings.has_prefix(other.class_name, "info_player_") || strings.has_prefix(other.class_name, "mp_") {
+			e.origin = other.origin
+			break
+		}
+	}
+	// The light travels away from the sun.
+	e.angles = {0, math.mod(angles.y + 180, 360), 0}
+	set_text(&e, "angles", geom.vec3_string(e.angles))
+	set_text(&e, "pitch", geom.f64_string(angles.x))
+	set_text(&e, "_light", light(sun, strength * (1 - diffuse)))
+	set_text(&e, "_ambient", light(sky, ambient + strength * diffuse))
+	ir.add_entity(doc, e)
+	diag.info(dg, "convert.sun", "the sun of the world became light_environment; its brightness is an estimate")
+}
+
 light_to_source :: proc(e: ^ir.Entity, engine: Engine, places: map[string]geom.Vec3) {
 	if engine == .GoldSrc {
-		// Same keys and meaning; one number alone is a white light.
-		if text, ok := ir.property_string(e.props[:], "_light"); ok && len(strings.fields(text, context.temp_allocator)) == 1 {
-			set_text(e, "_light", fmt.aprintf("255 255 255 %s", strings.trim_space(text)))
+		// Same meaning, but one number alone is a white light and three carry no
+		// brightness, which then is 255.
+		if text, ok := ir.property_string(e.props[:], "_light"); ok {
+			text = strings.trim_space(text)
+			switch len(strings.fields(text, context.temp_allocator)) {
+			case 1:
+				set_text(e, "_light", fmt.aprintf("255 255 255 %s", text))
+			case 3:
+				set_text(e, "_light", fmt.aprintf("%s 255", text))
+			}
+		}
+		// GoldSrc's _cone is the inner cone and _cone2 the outer one.
+		if inner, ok := ir.property_string(e.props[:], "_cone"); ok {
+			outer, has_outer := ir.property_string(e.props[:], "_cone2")
+			// The compiler takes an outer cone narrower than the inner one as equal.
+			if !has_outer || parse_number(outer) < parse_number(inner) {
+				outer = inner
+			}
+			set_text(e, "_inner_cone", inner)
+			set_text(e, "_cone", outer)
+			remove_property(&e.props, "_cone2")
 		}
 		return
 	}
@@ -311,6 +445,12 @@ light_to_source :: proc(e: ^ir.Entity, engine: Engine, places: map[string]geom.V
 
 light_from_source :: proc(e: ^ir.Entity, engine: Engine, doc: ^ir.Document, extra: ^[dynamic]ir.Entity) {
 	if engine == .GoldSrc {
+		if inner, ok := ir.property_string(e.props[:], "_inner_cone"); ok {
+			outer, has_outer := ir.property_string(e.props[:], "_cone")
+			set_text(e, "_cone", inner)
+			set_text(e, "_cone2", has_outer ? outer : inner)
+			remove_property(&e.props, "_inner_cone")
+		}
 		return
 	}
 	text, ok := ir.property_string(e.props[:], "_light")

@@ -6,6 +6,7 @@ import "core:strings"
 
 import "convert"
 import "diag"
+import "hlbsp"
 import "ir"
 import "quake"
 
@@ -79,6 +80,17 @@ verify_map :: proc(path: string, data: []u8) -> Verify_Report {
 		if bad > 0 {
 			fmt.sbprintf(&b, "%s: %d plane(s), %d texture(s), %d lost, worst %.4f units and %.4f texels%s; ",
 				ir.format_name(format), r.bad_planes, r.bad_textures, r.lost, r.worst_plane, r.worst_texel, r.unreadable ? ", unreadable" : "")
+		}
+	}
+	if hlbsp.detect(data) {
+		// These solids are rebuilt, so they answer to the tree they come from.
+		c := hlbsp.compare(data)
+		report.entries += c.points + c.textures
+		report.failed += c.wrong_points + c.wrong_textures
+		report.verified += c.points + c.textures - c.wrong_points - c.wrong_textures
+		fmt.sbprintf(&b, "%d solids, %d in one model", c.solids, c.largest)
+		if c.wrong_points + c.wrong_textures > 0 {
+			fmt.sbprintf(&b, "; against the tree: %d of %d points, %d of %d textures differ", c.wrong_points, c.points, c.wrong_textures, c.textures)
 		}
 	}
 	report.detail = strings.clone(strings.to_string(b), outer)

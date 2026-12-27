@@ -1,0 +1,87 @@
+package convert
+
+import "core:strings"
+import "core:testing"
+import "../diag"
+import "../geom"
+import "../ir"
+import "../xform"
+
+@(private = "file")
+triangle :: proc(role: ir.Mesh_Role, x: f64) -> ir.Mesh {
+	m := ir.Mesh{id = "t", role = role}
+	for p in ([]geom.Vec3{{x, 0, 8}, {x + 64, 0, 8}, {x, 64, 8}}) {
+		append(&m.vertices, ir.Mesh_Vertex{position = p, st = {p.x / 64, p.y / 64}, color = {255, 255, 255, 255}})
+	}
+	append(&m.indices, 0, 1, 2)
+	append(&m.sections, ir.Mesh_Section{"base/dirt", 0, 3})
+	return m
+}
+
+@(private = "file")
+has :: proc(d: ^diag.Diagnostics, code: string) -> bool {
+	for item in d.items {
+		if item.code == code {
+			return true
+		}
+	}
+	return false
+}
+
+@(test)
+test_meshes_become_props_with_collision :: proc(t: ^testing.T) {
+	doc := ir.init_document(.CoD1_BSP, xform.id_tech_3())
+	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Drawn, 0)))
+	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Collision, 0)))
+	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Drawn, 3000)))
+	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Collision, -5000)))
+	d := diag.init()
+	files := meshes_to_models(&doc, "maps/Field.bsp", &d)
+	testing.expect_value(t, len(doc.entities), 2)
+	testing.expect_value(t, len(doc.meshes), 0)
+	// Six files for the solid one, five for the other.
+	testing.expect_value(t, len(files), 11)
+	testing.expect_value(t, files[0].path, "mapconv/field/mesh_0.mdl")
+	solid, _ := ir.property_string(doc.entities[0].props[:], "solid")
+	loose, _ := ir.property_string(doc.entities[1].props[:], "solid")
+	testing.expect_value(t, solid, "6")
+	testing.expect_value(t, loose, "0")
+	// The origin is in front of the surface, so inside the world.
+	testing.expect_value(t, doc.entities[0].origin.z, 9)
+	testing.expect(t, has(&d, "convert.mesh-collision-lost"), "the far collision has nothing to ride on")
+	model, _ := ir.property_string(doc.entities[0].props[:], "model")
+	testing.expect(t, strings.has_prefix(model, "models/mapconv/field/"))
+}
+
+@(test)
+test_a_map_past_the_limits_is_centered :: proc(t: ^testing.T) {
+	doc := ir.init_document(.CoD1_BSP, xform.id_tech_3())
+	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Drawn, 20000)))
+	lamp := ir.make_entity("1", "light")
+	lamp.origin = {20000, 0, 50}
+	ir.add_entity(&doc, lamp)
+	d := diag.init()
+	center_world(&doc, &d)
+	testing.expect_value(t, doc.meshes[0].vertices[0].position.x, -32)
+	testing.expect_value(t, doc.entities[0].origin, geom.Vec3{-32, 0, 50})
+	testing.expect(t, has(&d, "convert.world-moved"))
+}
+
+@(test)
+test_the_sun_of_call_of_duty_becomes_light_environment :: proc(t: ^testing.T) {
+	doc := ir.init_document(.CoD1_BSP, xform.id_tech_3())
+	for pair in ([][2]string{{"sundirection", "-45 330 0"}, {"sunlight", "2"}, {"ambient", ".1"}, {"diffusefraction", ".5"}, {"suncolor", "1 .5 0"}}) {
+		set_text(&doc.world, pair[0], pair[1])
+	}
+	d := diag.init()
+	sun_to_source(&doc, &d)
+	sun := doc.entities[0]
+	testing.expect_value(t, sun.class_name, "light_environment")
+	testing.expect_value(t, sun.angles.y, 150)
+	pitch, _ := ir.property_string(sun.props[:], "pitch")
+	light, _ := ir.property_string(sun.props[:], "_light")
+	sky, _ := ir.property_string(sun.props[:], "_ambient")
+	testing.expect_value(t, pitch, "-45")
+	testing.expect_value(t, light, "255 128 0 255")
+	testing.expect_value(t, sky, "255 128 0 281")
+}

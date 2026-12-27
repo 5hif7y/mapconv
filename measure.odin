@@ -18,6 +18,8 @@ import "core:strings"
 
 import "bsp"
 import "diag"
+import "cod1bsp"
+import "hlbsp"
 import "q3bsp"
 import "ue3"
 
@@ -148,6 +150,32 @@ measure_one :: proc(path: string) -> Measure {
 			measure.format = strings.clone("bsp3")
 			audit := q3bsp.audit(data)
 			defer q3bsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
+		if hlbsp.detect(data) {
+			measure.format = strings.clone("bsp30")
+			audit := hlbsp.audit(data)
+			defer hlbsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
+		if cod1bsp.detect(data) {
+			measure.format = strings.clone("bsp59")
+			audit := cod1bsp.audit(data)
+			defer cod1bsp.audit_destroy(&audit)
 			measure.interpreted = audit.interpreted
 			measure.uninterpreted = measure.bytes - audit.interpreted
 			measure.lumps = i64(audit.lumps)

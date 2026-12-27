@@ -15,6 +15,8 @@ import "core:strings"
 
 import "bsp"
 import "diag"
+import "cod1bsp"
+import "hlbsp"
 import "q3bsp"
 import "vpk"
 
@@ -235,7 +237,7 @@ verify_one :: proc(path: string) -> (report: Verify_Report, ok: bool) {
 			return Verify_Report{path = path, kind = "bsp", failed = 1, detail = strings.clone("the file could not be read")}, true
 		}
 		defer delete(data)
-		if q3bsp.detect(data) != .None {
+		if q3bsp.detect(data) != .None || hlbsp.detect(data) || cod1bsp.detect(data) {
 			return verify_map(path, data), true
 		}
 		return verify_bsp(path, data), true
