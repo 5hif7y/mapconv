@@ -67,8 +67,8 @@ id_tech_4 :: proc() -> CoordinateSystem {
 	return quake_frame("idtech4", "id Tech 4: 1 unit = 1 inch, Z up, right-handed")
 }
 
-// X-Ray (S.T.A.L.K.E.R.): metres, left-handed, +X east, +Y up, +Z north. Measured on its
-// first level: a standing character fits in 1.8 units.
+// X-Ray (S.T.A.L.K.E.R.): metres, left-handed, +X east, +Y up, +Z north. The scale comes
+// from the format description; the handedness was measured (docs/formats/xray-level.md).
 x_ray :: proc() -> CoordinateSystem {
 	return {
 		name = "xray",

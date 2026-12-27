@@ -2,6 +2,7 @@ package convert
 
 import "core:fmt"
 import "core:slice"
+import "core:strings"
 import "../diag"
 import "../geom"
 import "../ir"
@@ -453,4 +454,73 @@ tessellate :: proc(p: ^ir.Patch) -> ir.Mesh {
 	}
 	append(&mesh.sections, ir.Mesh_Section{p.material, 0, len(mesh.indices)})
 	return mesh
+}
+
+// tool_patches_to_brushes replaces the curves with a compiler texture by thin wedges. Nobody
+// sees them, they only collide, and vbsp crashes on a displacement with such a texture.
+tool_patches_to_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	STEPS :: 2
+	THICK :: 4.0
+	curves, wedges, dropped := 0, 0, 0
+	convert_all :: proc(doc: ^ir.Document, e: ^ir.Entity, curves, wedges, dropped: ^int) {
+		kept := 0
+		for i in e.patches {
+			p := &doc.patches[i]
+			if !strings.has_prefix(p.material, "TOOLS/") {
+				e.patches[kept] = i
+				kept += 1
+				continue
+			}
+			curves^ += 1
+			// A volume without collision or a piece of sky has no use as a surface.
+			if p.material == "TOOLS/TOOLSTRIGGER" || p.material == "TOOLS/TOOLSSKYBOX" {
+				dropped^ += 1
+				continue
+			}
+			columns, rows := (p.width - 1) / 2 * STEPS, (p.height - 1) / 2 * STEPS
+			for y in 0 ..< rows {
+				for x in 0 ..< columns {
+					at :: proc(p: ^ir.Patch, x, y: int) -> geom.Vec3 {
+						return patch_at(p, f64(x) / STEPS, f64(y) / STEPS).position
+					}
+					a, b, c, d := at(p, x, y), at(p, x + 1, y), at(p, x + 1, y + 1), at(p, x, y + 1)
+					for corners in ([2][3]geom.Vec3{{a, b, c}, {a, c, d}}) {
+						if brush, ok := wedge(corners, THICK, p.material); ok {
+							append(&e.brushes, ir.add_brush(doc, brush))
+							wedges^ += 1
+						}
+					}
+				}
+			}
+		}
+		resize(&e.patches, kept)
+	}
+	convert_all(doc, &doc.world, &curves, &wedges, &dropped)
+	for &e in doc.entities {
+		convert_all(doc, &e, &curves, &wedges, &dropped)
+	}
+	if curves > 0 {
+		diag.info(dg, "convert.tool-curves", fmt.aprintf("%d curve(s) with a compiler texture became %d invisible wedges; %d had no collision and were left out", curves, wedges, dropped))
+	}
+}
+
+// wedge is the prism behind a triangle.
+wedge :: proc(corners: [3]geom.Vec3, thickness: f64, material: string) -> (brush: ir.Brush, ok: bool) {
+	normal := geom.normalize(geom.cross(geom.sub(corners[1], corners[0]), geom.sub(corners[2], corners[0]))) or_return
+	if geom.length(geom.cross(geom.sub(corners[1], corners[0]), geom.sub(corners[2], corners[0]))) < 2 {
+		return
+	}
+	brush = ir.make_brush("", .Add)
+	brush.detail = true
+	add :: proc(brush: ^ir.Brush, normal, point: geom.Vec3, material: string) {
+		append(&brush.faces, ir.make_face({normal, geom.dot(normal, point)}, ir.default_tex_projection(), material))
+	}
+	add(&brush, normal, corners[0], material)
+	add(&brush, geom.neg(normal), geom.sub(corners[0], geom.mul(normal, thickness)), material)
+	for p, i in corners {
+		out := geom.normalize(geom.cross(geom.sub(corners[(i + 1) % 3], p), normal)) or_return
+		add(&brush, out, p, material)
+	}
+	ir.derive_windings(&brush)
+	return brush, true
 }

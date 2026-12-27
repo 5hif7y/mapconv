@@ -134,3 +134,29 @@ test_copies_of_one_size_share_a_model :: proc(t: ^testing.T) {
 	testing.expect(t, a == b && a != c)
 	testing.expect_value(t, a, "models/mapconv/l01/shape_0.mdl")
 }
+
+// vbsp crashes on a displacement with a compiler texture.
+@(test)
+test_a_clip_curve_becomes_wedges :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Quake3_MAP, xform.id_tech_3())
+	for material in ([]string{"TOOLS/TOOLSPLAYERCLIP", "TOOLS/TOOLSTRIGGER", "base/wall"}) {
+		p := ir.Patch{id = "p", width = 3, height = 3, material = material}
+		for y in 0 ..< 3 {
+			for x in 0 ..< 3 {
+				append(&p.points, ir.Patch_Point{{f64(x) * 32, f64(y) * 32, x == 1 ? 32 : 0}, {}})
+			}
+		}
+		append(&doc.world.patches, ir.add_patch(&doc, p))
+	}
+	d := diag.init()
+	tool_patches_to_brushes(&doc, &d)
+	testing.expect_value(t, len(doc.world.patches), 1)
+	testing.expect_value(t, len(doc.world.brushes), 8)
+	for i in doc.world.brushes {
+		testing.expect(t, doc.brushes[i].detail)
+		for face in doc.brushes[i].faces {
+			testing.expect_value(t, face.material, "TOOLS/TOOLSPLAYERCLIP")
+			testing.expect(t, len(face.winding) >= 3)
+		}
+	}
+}

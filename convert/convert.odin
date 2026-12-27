@@ -453,6 +453,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
 		center_world(&res.doc, &res.diagnostics)
 	}
+	if res.target_format == .Source_VMF && crossing {
+		tool_patches_to_brushes(&res.doc, &res.diagnostics)
+	}
 	if opts.models && res.target_format == .Source_VMF {
 		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}

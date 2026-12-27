@@ -32,6 +32,8 @@ The levels come inside `.db` archives, which this tool does not open.
 - Triangles follow their stored normal: 992695 of 992696 in the first level.
 - Texture coordinates are shorts. Level geometry uses 1024 steps per texture and trees 2048:
   most trees stop at exactly 2048, one whole texture.
-- 1 unit is 1 metre, +Y is up and the axes are left-handed.
+
+1 unit is 1 metre, +Y is up and the axes are left-handed: this comes from the format
+description, not from a measurement of ours.
 
 XR_PLACEHOLDER
