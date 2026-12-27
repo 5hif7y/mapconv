@@ -4,10 +4,10 @@
 // records change size. docs/formats/idtech3-bsp.md is the reference.
 package q3bsp
 
-import "core:encoding/endian"
 import "core:fmt"
 import "core:math"
 import "core:strings"
+import "../bin"
 
 Variant :: enum {
 	None,
@@ -381,9 +381,6 @@ check :: proc(f: ^File, lump: Lump) -> string {
 	bad :: proc(lump: Lump, i: int, what: string) -> string {
 		return fmt.aprintf("%v %d: %s", lump, i, what)
 	}
-	span :: proc(first, amount, total: int) -> bool {
-		return first >= 0 && amount >= 0 && first + amount <= total
-	}
 	switch lump {
 	case .Entities:
 		text := strings.trim_space(entity_text(f))
@@ -421,8 +418,8 @@ check :: proc(f: ^File, lump: Lump) -> string {
 	case .Leafs:
 		for i in 0 ..< n {
 			o := at(f, lump, i)
-			if !span(int_at(f.data, o + 32), int_at(f.data, o + 36), count(f, .Leaf_Surfaces)) ||
-			   !span(int_at(f.data, o + 40), int_at(f.data, o + 44), count(f, .Leaf_Brushes)) {
+			if !bin.span(int_at(f.data, o + 32), int_at(f.data, o + 36), count(f, .Leaf_Surfaces)) ||
+			   !bin.span(int_at(f.data, o + 40), int_at(f.data, o + 44), count(f, .Leaf_Brushes)) {
 				return bad(lump, i, "its surfaces or brushes are out of range")
 			}
 		}
@@ -449,7 +446,7 @@ check :: proc(f: ^File, lump: Lump) -> string {
 	case .Brushes:
 		for i in 0 ..< n {
 			b := brush(f, i)
-			if !span(b.first_side, b.sides, count(f, .Brush_Sides)) || b.shader < 0 || b.shader >= count(f, .Shaders) {
+			if !bin.span(b.first_side, b.sides, count(f, .Brush_Sides)) || b.shader < 0 || b.shader >= count(f, .Shaders) {
 				return bad(lump, i, "its sides or shader are out of range")
 			}
 		}
@@ -470,7 +467,7 @@ check :: proc(f: ^File, lump: Lump) -> string {
 	case .Indices:
 		for i in 0 ..< count(f, .Surfaces) {
 			s := surface(f, i)
-			if s.kind == .Patch || s.kind == .Flare || !span(s.first_index, s.indices, n) {
+			if s.kind == .Patch || s.kind == .Flare || !bin.span(s.first_index, s.indices, n) {
 				continue
 			}
 			for k in 0 ..< s.indices {
@@ -491,13 +488,13 @@ check :: proc(f: ^File, lump: Lump) -> string {
 			if s.kind == .Bad {
 				return bad(lump, i, "unknown kind")
 			}
-			if s.shader < 0 || s.shader >= count(f, .Shaders) || !span(s.first_vertex, s.vertices, count(f, .Vertices)) {
+			if s.shader < 0 || s.shader >= count(f, .Shaders) || !bin.span(s.first_vertex, s.vertices, count(f, .Vertices)) {
 				return bad(lump, i, "its shader or vertices do not exist")
 			}
 			if s.kind == .Patch && s.patch_width * s.patch_height != s.vertices {
 				return bad(lump, i, "the patch size does not match its vertices")
 			}
-			if s.kind != .Patch && !span(s.first_index, s.indices, count(f, .Indices)) {
+			if s.kind != .Patch && !bin.span(s.first_index, s.indices, count(f, .Indices)) {
 				return bad(lump, i, "its indices do not exist")
 			}
 		}
@@ -590,37 +587,11 @@ key_in :: proc(entity, key: string) -> (string, bool) {
 	return close < 0 ? "" : rest[:close], close >= 0
 }
 
-finite :: proc(v: f64) -> bool {
-	return !math.is_nan(v) && !math.is_inf(v)
-}
-
-text_at :: proc(bytes: []u8) -> string {
-	end := strings.index_byte(string(bytes), 0)
-	return string(end < 0 ? bytes : bytes[:end])
-}
-
-u16_at :: proc(data: []u8, o: int) -> u16 {
-	v, _ := endian.get_u16(data[o:], .Little)
-	return v
-}
-
-u32_at :: proc(data: []u8, o: int) -> u32 {
-	v, _ := endian.get_u32(data[o:], .Little)
-	return v
-}
-
-i32_at :: proc(data: []u8, o: int) -> i32 {
-	return i32(u32_at(data, o))
-}
-
-int_at :: proc(data: []u8, o: int) -> int {
-	return int(i32_at(data, o))
-}
-
-f32_at :: proc(data: []u8, o: int) -> f32 {
-	return transmute(f32)u32_at(data, o)
-}
-
-vec3_at :: proc(data: []u8, o: int) -> [3]f64 {
-	return {f64(f32_at(data, o)), f64(f32_at(data, o + 4)), f64(f32_at(data, o + 8))}
-}
+finite :: bin.finite
+text_at :: bin.text_at
+u16_at :: bin.u16_at
+u32_at :: bin.u32_at
+i32_at :: bin.i32_at
+int_at :: bin.int_at
+f32_at :: bin.f32_at
+vec3_at :: bin.vec3_at

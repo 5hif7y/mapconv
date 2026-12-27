@@ -32,6 +32,10 @@ Format :: enum {
 	Doom3_MAP,
 	// Compiled id Tech 3 and relatives: IBSP 46 and 47, RBSP 1, FAKK 12. Import only.
 	Quake3_BSP,
+	// Compiled GoldSrc map, BSP 30. Import only.
+	GoldSrc_BSP,
+	// Compiled Call of Duty map, IBSP 59. Import only.
+	CoD1_BSP,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -54,6 +58,10 @@ format_name :: proc(f: Format) -> string {
 		return "idtech4-map"
 	case .Quake3_BSP:
 		return "idtech3-bsp"
+	case .GoldSrc_BSP:
+		return "goldsrc-bsp"
+	case .CoD1_BSP:
+		return "cod1-bsp"
 	}
 	return "unknown"
 }
@@ -473,6 +481,43 @@ add_material :: proc(d: ^Document, known: ^map[string]int, name: string) -> int 
 	append(&d.materials, Material{name = name})
 	known[name] = len(d.materials) - 1
 	return len(d.materials) - 1
+}
+
+// move_solids shifts everything an entity owns, textures included. Compiled maps store
+// a model with an origin around that origin.
+move_solids :: proc(d: ^Document, e: ^Entity, by: geom.Vec3) {
+	if by == geom.VEC3_ZERO {
+		return
+	}
+	for i in e.brushes {
+		for &face in d.brushes[i].faces {
+			face.plane.dist += geom.dot(face.plane.normal, by)
+			for &p in face.winding {
+				p = geom.add(p, by)
+			}
+			u, v := texel_at(face.uv, by)
+			face.uv.u_offset = 2 * face.uv.u_offset - u
+			face.uv.v_offset = 2 * face.uv.v_offset - v
+			if face.grid != nil {
+				for &p in face.grid.base {
+					p = geom.add(p, by)
+				}
+				for &p in face.grid.points {
+					p = geom.add(p, by)
+				}
+			}
+		}
+	}
+	for i in e.patches {
+		for &p in d.patches[i].points {
+			p.position = geom.add(p.position, by)
+		}
+	}
+	for i in e.meshes {
+		for &v in d.meshes[i].vertices {
+			v.position = geom.add(v.position, by)
+		}
+	}
 }
 
 // WORLD_EXTENT bounds every map this toolkit reads (id Tech 4 allows 131072).
