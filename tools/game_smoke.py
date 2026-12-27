@@ -29,6 +29,7 @@ needed on this machine.
 """
 
 import argparse
+import glob
 import json
 import os
 import shutil
@@ -40,6 +41,20 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(REPO, "examples")
+
+
+def user_file(relative):
+    """A file in the Windows user's profile, under WSL, Git Bash or Windows Python.
+
+    MAPCONV_PROFILE names the profile directory; otherwise USERPROFILE does, and under
+    WSL, where neither exists, the first profile that holds the file.
+    """
+    for name in ("MAPCONV_PROFILE", "USERPROFILE"):
+        if os.environ.get(name):
+            return os.path.join(os.environ[name], relative)
+    found = sorted(glob.glob(os.path.join("/mnt/c/Users/*", relative)))
+    return found[0] if found else os.path.join(os.path.expanduser("~"), relative)
+
 
 PROFILES = {
     "crimecraft": {
@@ -66,7 +81,7 @@ PROFILES = {
         # proves the game is running but not which map it loaded.
         # The profile is the Windows user's, which is not this process's home: the harness
         # runs as root under WSL, and `~` would name a directory the game never writes to.
-        "log": "/mnt/c/Users/Shifty/Documents/My Games/CrimeCraft/CrimeCraftGame/Logs/Launch.log",
+        "log": user_file("Documents/My Games/CrimeCraft/CrimeCraftGame/Logs/Launch.log"),
         "ready": (),
         "settle": 20,
         "needs_manifest_patch": True,
@@ -84,6 +99,28 @@ PROFILES = {
             "-h", "720",
             "-condebug",
             "+sv_cheats", "1",
+            # The mode and the bot count go before +map: the server reads them when the
+            # level starts. game_type/game_mode come from csso/gamemodes.txt
+            # (gungame=1, deathmatch=2); see MODES.
+            "{mode_args}",
+            "+bot_quota", "0",
+            # Spectating is reached through the game's input (see csso_spectate): no MOTD
+            # in front of the team menu, and F6 bound to the command.
+            "+sv_disable_motd", "1",
+            # Deathmatch assigns a team and opens the loadout panel, which keeps the
+            # keyboard; without the forced assignment the team menu comes up, and its
+            # entry 6 is "spectate".
+            "+mp_force_assign_teams", "0",
+            # A converted map has no spawn point, and deathmatch ends the match when
+            # nobody can spawn: measured on arena01, "Going to intermission" and a change
+            # to de_canals_go seconds after the load. The test is of the map, not of a
+            # round, so the round never ends and the next level is the same map.
+            "+mp_ignore_round_win_conditions", "1",
+            "+nextlevel", "{map}",
+            # `+bind f6 spectate` on the command line only queries the bind (the log
+            # prints "f6" = "save quick"), so the binds live in a cfg the harness writes
+            # (HARNESS_CFG) and the launch executes.
+            "+exec", "mapconv_harness.cfg",
             "+map", "{map}",
         ],
         "default_game": "",
@@ -97,6 +134,194 @@ PROFILES = {
         "quit_note": "",
     },
 }
+
+# One name for "the mode a map is tested in", whatever each game calls it.
+#
+# deathmatch: everyone for himself, respawning, scored by kills, and no bots.
+#   CSSO   game_type 1 / game_mode 2 (csso/gamemodes.txt: gungame -> deathmatch), with
+#          bot_quota 0 on the command line.
+#   CC     CCFFAGameInfo, CrimeCraft's free-for-all (CrimeCraft.u). Measured 2026-11-17 on
+#          Arena01_Solo_all and arena01_FFA: 0 bot pawns in Launch.log, kill counter on
+#          the HUD, round playable once the start keys are pressed.
+# solo: what CrimeCraft's own offline launcher starts (CC-Offline-Server.bat). It plays
+#   like deathmatch but the map's Kismet spawns bots into it: 66 CCBotSoloPawn in the log
+#   of one Arena01_Solo_all run. Kept because it is the game's own default.
+MODES = {
+    "deathmatch": {
+        "crimecraft": {"game": "CrimeCraft.CCFFAGameInfo"},
+        "csso": {"args": ["+game_type", "1", "+game_mode", "2"]},
+    },
+    "solo": {
+        "crimecraft": {"game": "CrimeCraft.CCSoloGameInfo"},
+        "csso": {"args": ["+game_type", "1", "+game_mode", "2"]},
+    },
+}
+
+# CrimeCraft holds the round on a briefing until "fire" is pressed; a click from
+# mouse_event is ignored, SendInput by scan code is not. Enter is left out: in game it
+# opens the team chat and the next key is typed into it (measured: an 'e' in the box).
+CC_START_KEYS = ["wait=2000", "mouse1", "wait=1500", "space", "wait=1500", "mouse1"]
+
+
+# Executed by the CSSO launch. F6/F7 are rebound only for the life of the process: the
+# harness kills the game, so config.cfg (where F6 is "save quick") is never rewritten.
+HARNESS_CFG = """// written by mapconv tools/game_smoke.py; safe to delete
+bind "F6" "spectate"
+bind "F7" "bot_kick"
+// F8 runs a test's own commands (csso/cfg/mapconv_probe.cfg, written by the test:
+// a setpos above a prop, for example); F9 reports where the player stands: a
+// probe for collision (did it fall?).
+bind "F8" "exec mapconv_probe"
+bind "F9" "echo mapconv_probe; getpos_exact; echo mapconv_probe_end"
+"""
+
+
+def write_harness_cfg(root):
+    path = os.path.join(root, "csso", "cfg", "mapconv_harness.cfg")
+    with open(path, "w", encoding="ascii", newline="\n") as handle:
+        handle.write(HARNESS_CFG)
+    return path
+
+
+def build_command(profile_name, root, map_name, mode="deathmatch", game_override="", after=()):
+    """The command line for one map in one mode. `{mode_args}` expands to several argv
+    entries (or none), so it is handled here instead of by str.format. `after` are
+    console commands appended after the map (`+exec mapconv_probe`): they run without
+    the window in front, which the key presses need."""
+    profile = PROFILES[profile_name]
+    if profile_name == "csso":
+        write_harness_cfg(root)
+    mode_entry = MODES[mode][profile_name]
+    game = game_override or mode_entry.get("game") or profile["default_game"]
+    command = [os.path.join(root, profile["exe"])]
+    for part in profile["args"]:
+        if part == "{mode_args}":
+            command.extend(mode_entry.get("args", []))
+        else:
+            command.append(part.replace("{map}", map_name).replace("{game}", game))
+    for entry in after:
+        command.extend(["+" + entry.split(" ", 1)[0]] + entry.split(" ", 1)[1:])
+    return command
+
+
+def csso_spectate(process):
+    """Put the local player in the spectators of the CSSO that is running.
+
+    Measured on arena01, in order:
+      * `-hijack` (Hammer's way to hand commands to an open game) is in engine.dll but did
+        nothing: the MOTD stayed up and no team change was logged;
+      * deathmatch's team menu has no spectator entry, and a bound key does not fire while
+        the loadout or pause menu has focus;
+      * so the player joins first (space), then F7 (bot_kick) and F6 (spectate) are pressed
+        with nothing in front of the world. The binds come from HARNESS_CFG.
+    """
+    # The loadout panel opens a few seconds after the connection, at a time that varies:
+    # pressed too early, "space" (join) is lost and F6 is swallowed by the panel. So the
+    # join is pressed twice with a pause, and the binds only after the player is in.
+    return press_keys(process, ["wait=3000", "space", "wait=3000", "space", "wait=3000",
+                                "f7", "wait=500", "f6", "wait=1500", "f6"])
+
+
+# Scan codes, not virtual keys: a DirectInput game reads the keyboard by scan code and
+# ignores what SendKeys/keybd_event with a virtual key produce.
+SCAN = {
+    "enter": 0x1C, "space": 0x39, "e": 0x12, "f": 0x21, "r": 0x13, "w": 0x11, "a": 0x1E,
+    "s": 0x1F, "d": 0x20, "1": 0x02, "2": 0x03, "tab": 0x0F, "esc": 0x01, "ctrl": 0x1D,
+    "shift": 0x2A, "6": 0x07, "f6": 0x40, "f7": 0x41, "f8": 0x42, "f9": 0x43, "m": 0x32,
+}
+
+KEYS_PS = r"""
+param([string]$Process = 'CrimeCraft', [string]$Keys = 'enter', [int]$HoldMs = 120)
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class K {
+ [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+ [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+ [StructLayout(LayoutKind.Explicit)] public struct INPUT { [FieldOffset(0)] public uint type;
+   [FieldOffset(8)] public MOUSEINPUT mi; [FieldOffset(8)] public KEYBDINPUT ki; }
+ [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] i, int size);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+ public static uint Key(ushort scan, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.scan = scan;
+   i[0].ki.flags = 0x0008u | (up ? 0x0002u : 0u); return SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+ public static uint Char(char c, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.scan = (ushort)c;
+   i[0].ki.flags = 0x0004u | (up ? 0x0002u : 0u); return SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+ public static uint Mouse(bool up) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.flags = up ? 0x0004u : 0x0002u;
+   return SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+}
+"@
+$p = Get-Process -Name $Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $p) { Write-Output 'noproc'; exit 1 }
+$h = $p.MainWindowHandle
+# SendInput types into whatever window has the focus. Windows refuses SetForegroundWindow
+# to a background process unless it just received input, so an ALT tap is sent first (the
+# documented way to unlock it), and every key is gated on the game being in front: a key
+# that would land in another window is not sent.
+function Focus { if ([K]::GetForegroundWindow() -eq $h) { return $true }
+  [K]::ShowWindow($h, 9) | Out-Null
+  [K]::keybd_event(0x12, 0, 0, [IntPtr]::Zero); [K]::keybd_event(0x12, 0, 2, [IntPtr]::Zero)
+  [K]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300
+  return ([K]::GetForegroundWindow() -eq $h) }
+if (-not (Focus)) { Write-Output 'nofocus: the game window could not be brought to the front'; exit 1 }
+$sent = 0
+# Each group is pressed together: "ctrl+e" holds ctrl, presses e, releases both.
+foreach ($group in $Keys.Split(',')) {
+  # text=<words> types characters (KEYEVENTF_UNICODE), for a console or a text field.
+  if ($group.StartsWith('wait=')) { Start-Sleep -Milliseconds ([int]$group.Substring(5)); continue }
+  if (-not (Focus)) { Write-Output "nofocus after $sent events: stopped"; exit 1 }
+  if ($group.StartsWith('text=')) {
+    foreach ($c in $group.Substring(5).Replace('_', ' ').ToCharArray()) {
+      $sent += [K]::Char($c, $false); $sent += [K]::Char($c, $true); Start-Sleep -Milliseconds 30 }
+    Start-Sleep -Milliseconds 250; continue }
+  $parts = $group.Split('+')
+  foreach ($k in $parts) { if ($k -eq 'mouse1') { $sent += [K]::Mouse($false) } else { $sent += [K]::Key([uint16]$k, $false) } }
+  Start-Sleep -Milliseconds $HoldMs
+  [array]::Reverse($parts)
+  foreach ($k in $parts) { if ($k -eq 'mouse1') { $sent += [K]::Mouse($true) } else { $sent += [K]::Key([uint16]$k, $true) } }
+  Start-Sleep -Milliseconds 250
+}
+Write-Output "sent $sent events"
+"""
+
+
+def press_keys(process, keys, hold_ms=120):
+    """Press several keys (and the fire button) in the game window, by scan code.
+
+    `keys` is a list of groups; a group of names joined by '+' is held together.
+    """
+    encoded = []
+    for group in keys:
+        if group.startswith("wait="):
+            encoded.append(group)
+            continue
+        if group.startswith("text="):
+            # Commas split the groups, so a space is written as '_' and typed as a space.
+            encoded.append(group.replace(" ", "_"))
+            continue
+        names = []
+        for name in group.split("+"):
+            name = name.strip().lower()
+            if name == "mouse1":
+                names.append("mouse1")
+            elif name in SCAN:
+                names.append(str(SCAN[name]))
+            else:
+                raise ValueError("unknown key %r (known: %s, mouse1)" % (name, ", ".join(sorted(SCAN))))
+        encoded.append("+".join(names))
+    result = run_powershell(KEYS_PS, ["-Process", process, "-Keys", ",".join(encoded),
+                                      "-HoldMs", str(hold_ms)], name="keys.ps1")
+    detail = (result.stdout.strip().splitlines() or [""])[-1]
+    return result.returncode == 0 and detail.startswith("sent"), detail
+
+
+def count_cc_bots(log_text):
+    """Bots CrimeCraft spawned, from its own log: every solo bot is a CCBotSoloPawn_<n>
+    object (named in its script warnings), so the distinct names are the bots."""
+    import re
+    return len(set(re.findall(r"CCBot\w*Pawn_\d+", log_text)))
+
 
 WAIT_PS = r"""
 param([string]$Process = 'CrimeCraft', [int]$Seconds = 120)
@@ -468,8 +693,20 @@ def main():
     parser.add_argument("--list", action="store_true", help="list the maps this profile can run")
     parser.add_argument("--click", action="store_true",
                         help="click the middle of the window once the map is loaded")
+    parser.add_argument("--mode", default="deathmatch", choices=sorted(MODES),
+                        help="the game mode, by one name for both games (default deathmatch)")
+    parser.add_argument("--keys", default="",
+                        help="keys to press once loaded, comma separated groups, '+' holds "
+                             "together, e.g. 'mouse1,enter,space,e+shift'")
+    parser.add_argument("--no-start", action="store_true",
+                        help="CrimeCraft: leave the briefing up (do not press the start keys)")
+    parser.add_argument("--play", action="store_true",
+                        help="CSSO: stay in the team that joined instead of spectating")
     parser.add_argument("--no-kill", action="store_true", help="leave the game running")
     parser.add_argument("--root", default="", help="override the game root")
+    parser.add_argument("--after", action="append", default=[],
+                        help="CSSO: a console command to run after +map, e.g. 'exec mapconv_probe' "
+                             "(repeatable; needs no window focus, unlike --keys)")
     args = parser.parse_args()
 
     if args.list:
@@ -511,9 +748,7 @@ def main():
             print("game_smoke: cannot read %s" % exe_path)
             return 2
 
-    command = [os.path.join(root, profile["exe"])]
-    for part in profile["args"]:
-        command.append(part.format(map=args.map, game=game))
+    command = build_command(args.game, root, args.map, args.mode, args.game_info, args.after)
     log_path = os.path.join(root, profile["log"]) if profile["log"] else ""
 
     started = time.time()
@@ -542,9 +777,23 @@ def main():
 
     settle = args.settle if args.settle is not None else profile["settle"]
     time.sleep(settle)
+    if args.game == "csso" and not args.play:
+        # Watch the map instead of playing it: a spectator needs no spawn point, which a
+        # converted map does not have, and no bots, which a converted map has no nav for.
+        sent, sent_detail = csso_spectate(process)
+        print("spectate: %s (%s)" % ("ok" if sent else "FAILED", sent_detail))
+        time.sleep(5)
     if args.click:
         clicked, click_detail = click_center(process)
         print("click: %s (%s)" % ("ok" if clicked else "FAILED", click_detail))
+        time.sleep(6)
+    keys = args.keys
+    if not keys and args.game == "crimecraft" and not args.no_start:
+        keys = ",".join(CC_START_KEYS)
+    if keys:
+        groups = [group for group in keys.split(",") if group.strip()]
+        pressed, key_detail = press_keys(process, groups)
+        print("keys: %s (%s: %s)" % ("ok" if pressed else "FAILED", ",".join(groups), key_detail))
         time.sleep(6)
 
     shot = args.shot or windows_temp("game_smoke_%s.bmp" % args.game)

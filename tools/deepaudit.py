@@ -1,7 +1,7 @@
 import sys, struct, math, subprocess, hashlib, json, os
 from collections import Counter, defaultdict
 
-MAPCONV="/mnt/c/Users/Shifty/DEV-AI/Research-mapconv/mapconv/mapconv.exe"
+MAPCONV=os.environ.get("MAPCONV") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),"mapconv.exe")
 
 def tables(path):
     out=subprocess.run([MAPCONV,"inspect","--input",path.replace("/mnt/c/","C:/")],capture_output=True,text=True,timeout=600).stdout

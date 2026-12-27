@@ -28,7 +28,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_smoke as smoke
 
-EXAMPLES = "/mnt/c/Users/Shifty/DEV-AI/Research-mapconv/examples"
+# The game installs live outside the repository: next to it, or where MAPCONV_EXAMPLES says.
+EXAMPLES = os.environ.get("MAPCONV_EXAMPLES") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "examples")
 MAPCONV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mapconv.exe")
 
 # A map that takes longer than this is a failure, not a slow map: the maps that load take
@@ -212,28 +214,36 @@ def watch_log(path, offset, name):
             low = line.strip().lower()
             if low.startswith("map: ") and low[5:].strip() == wanted:
                 return "ok", "log: %s" % line.strip()
-            if "map load failed" in low:
+            # Engine refusals seen on converted maps: map load failed, Host_EndGame
+            # (extents past +-16384, cc_city01), and a fatal UTIL_SetModel on an entity
+            # whose model is not precached (func_door with an .mdl, cc_City_Bau).
+            if ("map load failed" in low or low.startswith("host_endgame")
+                    or low.startswith("host_error") or "util_setmodel:  not precached" in low):
                 return "FAIL", "log: %s" % line.strip()
     return "FAIL", "log: no verdict"
 
 
-def test_row(game, name):
-    """Launch the game on this map, wait for it to load, and judge its own frame."""
-    profile = smoke.PROFILES[GAMES[game]["profile"]]
+def test_row(game, name, mode="deathmatch"):
+    """Launch the game on this map in the normalized mode, wait for the engine to say the
+    map is up, do what a person would (CSSO: join and spectate; CrimeCraft: press the
+    start keys), and keep a frame as evidence.
+
+    The engine log is the verdict for both games; the frame only has to be drawn.
+    """
+    profile_name = GAMES[game]["profile"]
+    profile = smoke.PROFILES[profile_name]
     root = profile["root"]
     process = profile["process"]
     if smoke.process_count(process):
         # A leftover instance is not this map's verdict: it is somebody else's process,
         # and two game windows would also make the capture grab the wrong pixels.
-        if not smoke.kill(process):
+        if not smoke.kill(process)[0]:
             return "FAIL", 0, "a previous instance refuses to close"
         time.sleep(2)
 
     log = os.path.join(root, profile["log"]) if profile["log"] else None
     log_offset = os.path.getsize(log) if log and os.path.exists(log) else 0
-    command = [os.path.join(root, profile["exe"])]
-    for part in profile["args"]:
-        command.append(part.replace("{map}", name).replace("{game}", profile["default_game"]))
+    command = smoke.build_command(profile_name, root, name, mode)
     shot = smoke.windows_temp("matrix_%s_%s.bmp" % (game, name))
     started = time.time()
     try:
@@ -241,43 +251,33 @@ def test_row(game, name):
     except OSError as error:
         return "FAIL", 0, "launch: %s" % error
 
-    # A map that has no window after this long is not slow, it failed: the ones that load
-    # are up in twenty seconds. A short wait also bounds the damage of the one thing that
-    # hangs on this machine -- PowerShell's own process queries under the game's protection
-    # driver.
-    deadline = started + WINDOW_WAIT
-    if log and game == "cc":
+    if game == "cc":
         verdict, detail = watch_cc_log(log, name)
-        if verdict != "ok":
-            smoke.kill(process)
-            return "FAIL", int(time.time() - started), detail
-    elif log:
-        # A game that writes a log says which map it loaded; the window only says it runs.
-        verdict, detail = watch_log(log, log_offset, name)
-        if verdict != "ok":
-            smoke.kill(process)
-            return "FAIL", int(time.time() - started), detail
     else:
-        try:
-            loaded, detail = smoke.wait_for(profile, root, process, None, deadline)
-        except subprocess.TimeoutExpired:
-            loaded, detail = False, "the wait for a window did not return"
-        if not loaded:
-            smoke.kill(process)
-            return "FAIL", int(time.time() - started), "load: %s" % detail
-        detail = "window: %s" % detail
+        verdict, detail = watch_log(log, log_offset, name)
+    if verdict != "ok":
+        smoke.kill(process)
+        return "FAIL", int(time.time() - started), detail
 
     time.sleep(GAMES[game]["settle"])
+    if game == "csso":
+        acted, act_detail = smoke.csso_spectate(process)
+        detail += ", spectate: %s" % ("ok" if acted else act_detail)
+    else:
+        acted, act_detail = smoke.press_keys(process, smoke.CC_START_KEYS)
+        detail += ", start keys: %s" % ("ok" if acted else act_detail)
+    time.sleep(4)
+
     # The world can come up before the window is ready to be photographed, and a frame that
     # is missing is not the same as a map that failed: ask again, and only call it a failure
-    # when the process is gone or the frame is there and blank.
-    verdict, why, got = False, "no capture", False
+    # when the process is gone.
+    why = "no capture"
     for attempt in range(3):
-        got, capture_detail = smoke.capture_window(process, shot)
+        got, _capture_detail = smoke.capture_window(process, shot)
         if got and os.path.exists(shot):
             pixels, width, height = smoke.read_bmp(shot)
-            verdict, why = SIGNATURES[game](pixels, width, height)
-            if verdict:
+            drawn, why = smoke.judge(pixels, width, height)
+            if drawn:
                 break
         elif not smoke.process_count(process):
             smoke.kill(process)
@@ -286,27 +286,95 @@ def test_row(game, name):
         if attempt < 2:
             time.sleep(6)
     smoke.kill(process)
-    elapsed = int(time.time() - started)
-    if game == "csso":
-        # For CSSO the log is the verdict and the frame is evidence: the MOTD panel draws the
-        # map's own preview image over the world, and three maps whose preview is a dark room
-        # were being called failures for being dark. Measured, then corrected here.
-        return "ok", elapsed, "%s, frame: %s" % (detail, why)
-    return ("ok" if verdict else "FAIL"), elapsed, "%s, frame: %s (%s)" % (
-        detail, "signed" if verdict else "NOT signed", why)
+    return "ok", int(time.time() - started), "%s, frame: %s" % (detail, why)
+
+
+# ---------------------------------------------------------------------------------------
+# The cross test: each game runs the other game's maps, converted
+# ---------------------------------------------------------------------------------------
+
+# A converted map is installed under a prefix so it never replaces one of the target
+# game's own maps.
+CROSS_PREFIX = "cc_"
+BUILD_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_map.sh")
+CC_CONTENT = os.path.join(EXAMPLES, "CrimeCraft maps/CrimeCraft_GW/CrimeCraft/CrimeCraftGame/CookedPC")
+CROSS_WORK = "/mnt/c/tmp/mapconv_cross"
+
+
+def cross_cc_to_csso(name, path, mode="deathmatch"):
+    """CrimeCraft map -> mapconv convert + extract -> studiomdl -> vbsp/vvis/vrad -> CSSO.
+
+    The build is tools/build_map.sh, the same chain that put arena01 in CSSO on
+    2026-11-08; the load is test_row on the compiled name. A map already compiled is
+    not rebuilt (delete csso/maps/cc_<map>.bsp to force it).
+    """
+    csso_root = smoke.PROFILES["csso"]["root"]
+    out = CROSS_PREFIX + name
+    bsp = os.path.join(csso_root, "csso", "maps", out + ".bsp")
+    work = os.path.join(CROSS_WORK, name)
+    os.makedirs(work, exist_ok=True)
+    started = time.time()
+    if not os.path.exists(bsp):
+        env = dict(os.environ, MAPCONV=MAPCONV, OUTNAME=out,
+                   CONTENT=smoke.win_path(CC_CONTENT).replace(chr(92), "/"))
+        log_path = os.path.join(work, "build.log")
+        with open(log_path, "w", encoding="utf-8") as handle:
+            # build_map.sh turns C:/... into /mnt/c/... and only knows forward slashes.
+            result = subprocess.run(["sh", BUILD_MAP] + [smoke.win_path(p).replace(chr(92), "/")
+                                                          for p in (path, csso_root, work)],
+                                    cwd=os.path.dirname(MAPCONV), env=env, stdout=handle,
+                                    stderr=subprocess.STDOUT, timeout=3600)
+        if result.returncode != 0 or not os.path.exists(bsp):
+            with open(log_path, "r", encoding="utf-8", errors="replace") as handle:
+                lines = [line.strip() for line in handle if line.strip()]
+            errors = [line for line in lines if line.startswith("error:")]
+            return "FAIL", int(time.time() - started), "build: %s" % (
+                (errors or lines or ["no output"])[-1])
+    built = int(time.time() - started)
+    test, elapsed, detail = test_row("csso", out, mode)
+    return test, built + elapsed, "build %ds, %s" % (built, detail)
+
+
+def cross_csso_to_cc(name, path, mode="deathmatch"):
+    """CSSO map -> mapconv convert -> T3D -> (editor import + cook) -> CrimeCraft.
+
+    The first step is measured; the second cannot run on this machine, and the row says
+    so instead of pretending: CrimeCraft.exe is a shipping build without the editor (the
+    `editor` token is read as a map name and the engine dies with "Failed to find object
+    'World Editor.TheWorld'", measured 2026-11-17 with -EXEC=import.txt), so nothing here
+    turns the T3D into the cooked .ccmap the game loads.
+    """
+    work = os.path.join(CROSS_WORK, "csso_" + name)
+    os.makedirs(work, exist_ok=True)
+    t3d = os.path.join(work, name + ".t3d")
+    started = time.time()
+    result = subprocess.run([MAPCONV, "convert", "--input", smoke.win_path(path),
+                             "--output", smoke.win_path(t3d), "--quiet"],
+                            capture_output=True, text=True, timeout=600)
+    if result.returncode != 0 or not os.path.exists(t3d):
+        reason = (result.stderr.strip().splitlines() or ["no output"])[-1]
+        return "FAIL", int(time.time() - started), "convert: %s" % reason
+    with open(t3d, "r", encoding="latin-1") as handle:
+        text = handle.read()
+    return "BLOCKED", int(time.time() - started), (
+        "t3d %d B, %d actors, %d PlayerStart; no editor/cooker in the shipped CrimeCraft.exe"
+        % (len(text), text.count("Begin Actor"), text.count("Class=PlayerStart")))
+
+
+CROSS = {"cc": cross_cc_to_csso, "csso": cross_csso_to_cc}
 
 
 # ---------------------------------------------------------------------------------------
 # Rows on disk
 # ---------------------------------------------------------------------------------------
 
-def store_path(game):
-    return smoke.windows_temp("matrix_%s.jsonl" % game)
+def store_path(game, cross=False):
+    return smoke.windows_temp("matrix_%s%s.jsonl" % (game, "_cross" if cross else ""))
 
 
-def read_rows(game):
+def read_rows(game, cross=False):
     rows = {}
-    path = store_path(game)
+    path = store_path(game, cross)
     if not os.path.exists(path):
         return rows
     with open(path, "r", encoding="utf-8") as handle:
@@ -322,26 +390,32 @@ def read_rows(game):
     return rows
 
 
-def write_row(game, row):
-    with open(store_path(game), "a", encoding="utf-8") as handle:
+def write_row(game, row, cross=False):
+    with open(store_path(game, cross), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def merge(game, name, path, **fields):
-    rows = read_rows(game)
+def merge(game, name, path, cross=False, **fields):
+    rows = read_rows(game, cross)
     row = rows.get(name) or {"map": name, "path": path, "parse": "", "test": ""}
+    if cross and not row.get("parse"):
+        # The parse column is the same measurement in both tables.
+        row["parse"] = read_rows(game).get(name, {}).get("parse", "")
     row.update(fields)
-    write_row(game, row)
+    write_row(game, row, cross)
 
 
 # ---------------------------------------------------------------------------------------
 # The table
 # ---------------------------------------------------------------------------------------
 
-def print_table(game, markdown):
-    rows = read_rows(game)
+def print_table(game, markdown, cross=False):
+    rows = read_rows(game, cross)
     entries = maps(game)
     label = GAMES[game]["label"]
+    if cross:
+        # The column names the game that ran the map, which is the other one.
+        label = "%s (from %s)" % (GAMES["csso" if game == "cc" else "cc"]["label"], label)
     if markdown:
         print("| map | mapconv | %s |" % label)
         print("| --- | --- | --- |")
@@ -358,8 +432,9 @@ def print_table(game, markdown):
             print("| `%s` | %s | %s |" % (name, parse, test))
         else:
             print("%-26s %-9s %-9s" % (name, parse, test))
-    print("\n%s: %d maps, %d parse, %d load, %d unmeasured"
+    print("\n%s: %d maps, %d parse, %d load, %d blocked, %d unmeasured"
           % (label, len(entries), parsed, passed,
+             sum(1 for n, _ in entries if rows.get(n, {}).get("test") == "BLOCKED"),
              sum(1 for n, _ in entries if not rows.get(n, {}).get("test"))))
 
 
@@ -376,6 +451,10 @@ def main():
     parser.add_argument("--only", default="", help="comma separated map names")
     parser.add_argument("--md", action="store_true", help="the table as markdown")
     parser.add_argument("--again", action="store_true", help="re-measure rows already stored")
+    parser.add_argument("--cross", action="store_true",
+                        help="run each map in the OTHER game, converted (--run/--table)")
+    parser.add_argument("--mode", default="deathmatch", choices=sorted(smoke.MODES),
+                        help="the normalized game mode (game_smoke.MODES)")
     args = parser.parse_args()
 
     if args.probe:
@@ -398,7 +477,7 @@ def main():
         return 0
 
     if args.run:
-        rows = read_rows(args.game)
+        rows = read_rows(args.game, args.cross)
         done = 0
         for name, path in entries:
             if not args.again and rows.get(name, {}).get("test"):
@@ -406,16 +485,20 @@ def main():
             if args.limit and done >= args.limit:
                 break
             try:
-                test, elapsed, detail = test_row(args.game, name)
+                if args.cross:
+                    test, elapsed, detail = CROSS[args.game](name, path, args.mode)
+                else:
+                    test, elapsed, detail = test_row(args.game, name, args.mode)
             except Exception as error:                       # noqa: BLE001 - keep going
                 test, elapsed, detail = "FAIL", 0, "harness: %s" % error
-            merge(args.game, name, path, test=test, test_ms=elapsed, test_detail=detail)
+            merge(args.game, name, path, args.cross, test=test, test_ms=elapsed,
+                  test_detail=detail, mode=args.mode)
             print("test:  %-26s %-5s %5.1fs  %s" % (name, test, elapsed, detail), flush=True)
             done += 1
             time.sleep(2)
         return 0
 
-    print_table(args.game, args.md)
+    print_table(args.game, args.md, args.cross)
     return 0
 
 

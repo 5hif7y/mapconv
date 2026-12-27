@@ -2,6 +2,7 @@
 /build/
 /mapconv.exe
 /mapconv
+/temp/
 
 # Sourcetrail databases and scratch projects
 *.srctrldb
