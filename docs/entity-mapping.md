@@ -196,3 +196,19 @@ an operation and a note, and cover it with a conversion test. Class-scoped rules
 (same key, different meaning per class) are the next step; the current table is
 keyed by property name because the supported keys are unambiguous across the
 default profiles.
+
+## Quake families
+
+`profile/families.odin` has one table per family (id Tech 3, GoldSrc, id Tech 4) to and from
+Source 1's classes and tool textures; a conversion between two other engines goes through
+Source's names. `convert/families.odin` applies them.
+
+| Quake 3 | Source | Note |
+| --- | --- | --- |
+| `light` value, `_color` | `_light` | value x 0.75: 7500 v / d^2 against the brightness at 100 units |
+| `light` with `target`, `radius` | `light_spot` with `pitch`, `_cone` | the cone's radius is measured at the target |
+| `angle` on doors, buttons and pushes | `movedir` | -1 is up, -2 is down |
+| spawn origin | 24 units lower, plus 1 | Source stands the player on the origin; GoldSrc is 36 |
+| detail content bit | `func_detail` | |
+
+A class without a counterpart keeps its name and is reported once with its count.

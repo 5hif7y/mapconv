@@ -63,6 +63,17 @@ normalised texture coordinate, plus the material and the subdivision the source 
 Entities own patches by index, like brushes. Control points are authored data; no
 exporter replaces them silently by triangles.
 
+## Mesh
+
+Triangles the source stores as triangles, in sections by material, with a role (drawn,
+collision or both). Counter-clockwise from the front. A mesh can be open, so it never
+becomes a brush. No text format holds one: `convert.meshes-not-written`.
+
+## Grid
+
+`Face.grid` is a displaced face: (2^power + 1)^2 points over a quad, a Source displacement.
+The brush only carries it. Patches and grids convert into each other.
+
 ## Texture projection
 
 `normalized` projections yield whole textures instead of texels. `rescale_projection` changes

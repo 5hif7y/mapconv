@@ -241,3 +241,18 @@ test_primitive_axes_match_the_angle_formula :: proc(t: ^testing.T) {
 		testing.expectf(t, geom.approx_equal(x, want_x, 1e-9) && geom.approx_equal(y, want_y, 1e-9), "axes of %v", n)
 	}
 }
+
+// A floor a millionth off level has no stable yaw: the matrix must be written for the
+// plane the reader computes from the rounded points. Real maps lost their texture here.
+@(test)
+test_almost_level_floor_keeps_its_brush_primitive :: proc(t: ^testing.T) {
+	doc := cube(t)
+	face := &doc.brushes[0].faces[0]
+	normal, _ := geom.normalize({1.037e-6, -0.719e-6, 1})
+	face.plane = {normal, 64}
+	face.uv = {u = {0.05, 0, 0}, v = {0, 0.05, 0}, u_scale = 1, v_scale = 1, normalized = true}
+	ir.derive_windings(&doc.brushes[0])
+	r := round_trip(&doc, .Quake3_MAP)
+	testing.expect_value(t, r.bad_textures, 0)
+	testing.expect_value(t, r.bad_planes, 0)
+}
