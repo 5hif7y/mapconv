@@ -36,4 +36,13 @@ The levels come inside `.db` archives, which this tool does not open.
 1 unit is 1 metre, +Y is up and the axes are left-handed: this comes from the format
 description, not from a measurement of ours.
 
-XR_PLACEHOLDER
+| Shadow of Chernobyl, 2026-12-27 | |
+| --- | ---: |
+| Levels read | 30 of 30 |
+| `level`, `level.geom`, `level.cform` | every byte |
+| `level.spawn` not read | 1490336 bytes of class-specific state |
+
+The 14 levels under 45 MB were converted with `--models`, and CSSO's `vbsp` compiles all of
+them. The larger ones were read but not converted: some are wider than Source's 32768 units
+(the first level measures 1498 x 2417 metres, about 59000 x 95000 units), and a 57 MB level
+already takes 300 MB of models. No level has been opened in the game.

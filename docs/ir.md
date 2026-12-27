@@ -67,7 +67,11 @@ exporter replaces them silently by triangles.
 
 Triangles the source stores as triangles, in sections by material, with a role (drawn,
 collision or both). Counter-clockwise from the front. A mesh can be open, so it never
-becomes a brush. No text format holds one: `convert.meshes-not-written`.
+becomes a brush. No text format holds one: `convert.meshes-not-written`. For Source,
+`convert --models` writes them as static props.
+
+An `Instance` places a copy of a mesh with three rows (where x, y and z go, size included) and
+an origin. The mesh it uses is a model and not part of the level.
 
 ## Grid
 

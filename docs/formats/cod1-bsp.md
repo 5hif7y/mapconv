@@ -32,8 +32,9 @@ were not compared.
 ## To Source
 
 `mapconv convert --models <dir>` writes the meshes as static props with collision. CSSO's
-`vbsp` compiles 24 of the 49 maps, 6 of them only with `-notjunc` because they have too many
-T-junctions. The other 25 are larger than Source allows: more than 65536 planes or brush sides
+`vbsp` compiles 26 of the 49 maps, 6 of them only with `-notjunc` because they have too many
+T-junctions. 13 of the 26 leak, some because the original leaves entities outside the map.
+The other 23 are larger than Source allows: more than 65536 planes or brush sides
 once vbsp adds its own, or a world over 32768 units (`convert.world-too-large`). A map that fits
 but lies off center is moved (`convert.world-moved`). No map has been opened in the game.
 
