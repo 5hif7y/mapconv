@@ -92,3 +92,10 @@ the three formats, reads it back and compares each face at its corners: the plan
 | RTCW `mp_base.map` (4080 brushes, 287 patches, 832 entities) | 1 | 1 | 73221 of 73221 faces |
 
 `tools/unpack_maps.py` takes maps out of `.pk3` archives for these runs.
+
+## Texture sizes
+
+Compiled maps and brush primitives store repeats of a texture, not texels. Formats that want
+texels need its size: `tools/texture_sizes.py <game> <list>` writes one line per material, and
+`convert --sizes <list>` reads it. Without the list a texture counts as 128 x 128 and
+`convert.texture-size-unknown` says how many were guessed.
