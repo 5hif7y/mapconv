@@ -37,6 +37,8 @@ Options :: struct {
 	report_materials: bool,
 	// models turns baked meshes into static props and returns their files.
 	models: bool,
+	// sizes is a list of "name width height" lines (tools/texture_sizes.py).
+	sizes: string,
 }
 
 DEFAULT_OPTIONS :: Options {
@@ -396,6 +398,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	}
 	if diag.has_errors(&res.diagnostics) {
 		return res
+	}
+	if opts.sizes != "" {
+		read_sizes(&res.doc, opts.sizes, &res.diagnostics)
 	}
 	if res.source_format == .UE3_Package {
 		add_sublevel_spawns(&res.doc, source_path, &res.diagnostics)

@@ -48,6 +48,7 @@ Options:
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr
   --models <dir>       write baked meshes as static props into this models directory
+  --sizes <file>       texture sizes of the source game, from tools/texture_sizes.py
   --content <dir>      cooked content directory for mesh imports, or the game root
                        (or a _dir.vpk) whose VPKs resolve the materials: convert and
                        extract write each material's texture as DDS next to the output
@@ -83,6 +84,7 @@ Args :: struct {
 	report:   string,
 	content:  string,
 	models:   string,
+	sizes:    string,
 	corpus:   string,
 	diff:     string,
 	quiet:    bool,
@@ -170,7 +172,7 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 		flag := argv[i]
 		need_value := proc(flag: string) -> bool {
 			switch flag {
-			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--models", "--corpus", "--diff":
+			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--models", "--sizes", "--corpus", "--diff":
 				return true
 			}
 			return false
@@ -205,6 +207,8 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 				args.profile = value
 			case "--report":
 				args.report = value
+			case "--sizes":
+				args.sizes = value
 			case "--models":
 				args.models = value
 			case "--content":
@@ -297,7 +301,17 @@ run_convert :: proc(args: Args, text: string) {
 		os.exit(2)
 	}
 
+	sizes: []u8
+	if args.sizes != "" {
+		list, read_err := os.read_entire_file(args.sizes, context.allocator)
+		if read_err != nil {
+			fmt.eprintfln("mapconv: cannot read %q", args.sizes)
+			os.exit(2)
+		}
+		sizes = list
+	}
 	options := convert.Options {
+		sizes            = string(sizes),
 		from             = args.from,
 		to               = target,
 		profile_name     = args.profile,

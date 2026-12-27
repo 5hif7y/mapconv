@@ -70,3 +70,16 @@ test_rows_become_pitch_yaw_and_roll :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	_ = ir.Entity{}
 }
+
+@(test)
+test_a_size_list_turns_repeats_into_texels :: proc(t: ^testing.T) {
+	text, _ := strings.replace_all(MAP, "textures/common/nodraw", "textures/base_wall/Panel")
+	res := convert_text(text, "x.map", {to = .Source_VMF, sizes = "textures/base_wall/panel 256 64\nbroken line\n"})
+	// 0.0078125 repeats a unit are 2 texels of 256 and half a texel of 64.
+	face := res.doc.brushes[0].faces[4]
+	testing.expect_value(t, face.uv.u_scale, 0.5)
+	testing.expect_value(t, face.uv.v_scale, 2)
+	for item in res.diagnostics.items {
+		testing.expect(t, item.code != "convert.texture-size-unknown")
+	}
+}

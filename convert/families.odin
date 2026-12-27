@@ -514,6 +514,35 @@ light_from_source :: proc(e: ^ir.Entity, engine: Engine, doc: ^ir.Document, extr
 	e.angles = geom.VEC3_ZERO
 }
 
+// read_sizes gives the materials of the document the texture sizes of a list. Maps leave
+// out the "textures/" directory, so both spellings are looked up.
+read_sizes :: proc(doc: ^ir.Document, list: string, dg: ^diag.Diagnostics) {
+	sizes := make(map[string][2]int)
+	defer delete(sizes)
+	rest := list
+	for line in strings.split_lines_iterator(&rest) {
+		fields := strings.fields(line, context.temp_allocator)
+		if len(fields) != 3 {
+			continue
+		}
+		width, width_ok := strconv.parse_int(fields[1])
+		height, height_ok := strconv.parse_int(fields[2])
+		if width_ok && height_ok && width > 0 && height > 0 {
+			sizes[strings.trim_prefix(fields[0], "textures/")] = {width, height}
+		}
+	}
+	known := 0
+	for &m in doc.materials {
+		lower := strings.to_lower(m.name, context.temp_allocator)
+		size, ok := sizes[strings.trim_prefix(lower, "textures/")]
+		if ok && m.width == 0 {
+			m.width, m.height = size[0], size[1]
+		}
+		known += m.width > 0 ? 1 : 0
+	}
+	diag.info(dg, "convert.texture-sizes", fmt.aprintf("the size of %d of %d textures is known", known, len(doc.materials)))
+}
+
 // texel_projections gives every face a projection in texels, for formats that have no
 // other kind, and says how many textures had to be guessed.
 texel_projections :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
