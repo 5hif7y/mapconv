@@ -24,5 +24,8 @@ Checked against `mp_base.map`, the only source at hand: same 287 patches and 645
 points, 4011 of 4080 brushes matched by bounds, and one texture size per texture in the 8106
 faces that allow measuring it.
 
+`mapconv verify` writes each of the 176 maps as classic or brush primitive, Valve 220 and id
+Tech 4 text and reads it back: 13513638 of 13513638 face comparisons agree (2026-12-27).
+
 For Source, patches become displacements. Curves that close to a point are spread until
 every triangle has an area, because vbsp refuses the map otherwise.
