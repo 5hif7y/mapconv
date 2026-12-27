@@ -29,6 +29,7 @@ needed on this machine.
 """
 
 import argparse
+import glob
 import json
 import os
 import shutil
@@ -40,6 +41,20 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(REPO, "examples")
+
+
+def user_file(relative):
+    """A file in the Windows user's profile, under WSL, Git Bash or Windows Python.
+
+    MAPCONV_PROFILE names the profile directory; otherwise USERPROFILE does, and under
+    WSL, where neither exists, the first profile that holds the file.
+    """
+    for name in ("MAPCONV_PROFILE", "USERPROFILE"):
+        if os.environ.get(name):
+            return os.path.join(os.environ[name], relative)
+    found = sorted(glob.glob(os.path.join("/mnt/c/Users/*", relative)))
+    return found[0] if found else os.path.join(os.path.expanduser("~"), relative)
+
 
 PROFILES = {
     "crimecraft": {
@@ -66,7 +81,7 @@ PROFILES = {
         # proves the game is running but not which map it loaded.
         # The profile is the Windows user's, which is not this process's home: the harness
         # runs as root under WSL, and `~` would name a directory the game never writes to.
-        "log": "/mnt/c/Users/Shifty/Documents/My Games/CrimeCraft/CrimeCraftGame/Logs/Launch.log",
+        "log": user_file("Documents/My Games/CrimeCraft/CrimeCraftGame/Logs/Launch.log"),
         "ready": (),
         "settle": 20,
         "needs_manifest_patch": True,

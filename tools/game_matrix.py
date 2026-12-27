@@ -28,7 +28,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_smoke as smoke
 
-EXAMPLES = "/mnt/c/Users/Shifty/DEV-AI/Research-mapconv/examples"
+# The game installs live outside the repository: next to it, or where MAPCONV_EXAMPLES says.
+EXAMPLES = os.environ.get("MAPCONV_EXAMPLES") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "examples")
 MAPCONV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mapconv.exe")
 
 # A map that takes longer than this is a failure, not a slow map: the maps that load take
