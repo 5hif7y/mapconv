@@ -171,7 +171,7 @@ test_unmapped_entity_class_is_reported :: proc(t: ^testing.T) {
 @(test)
 test_unsupported_target_is_an_error :: proc(t: ^testing.T) {
 	src := read_fixture(t, VMF_FIXTURE)
-	result := convert_text(src, "cube.vmf", Options{to = .Goldsrc_MAP})
+	result := convert_text(src, "cube.vmf", Options{to = .Source_BSP})
 	testing.expect(t, !result.ok)
 	found := false
 	for item in result.diagnostics.items {

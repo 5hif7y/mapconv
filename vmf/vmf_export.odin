@@ -283,7 +283,7 @@ write_side :: proc(w: ^Writer, indent: int, f: ^ir.Face, dg: ^diag.Diagnostics) 
 // is_foreign_key reports whether a stored property belongs to another format's
 // namespace (Unreal surface data, for instance) and has no VMF spelling.
 is_foreign_key :: proc(key: string) -> bool {
-	return strings.has_prefix(key, "t3d.") || strings.has_prefix(key, "source_")
+	return strings.has_prefix(key, "t3d.") || strings.has_prefix(key, "map.") || strings.has_prefix(key, "source_")
 }
 
 tex_axis_string :: proc(axis: geom.Vec3, offset, scale: f64) -> string {

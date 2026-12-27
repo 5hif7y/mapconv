@@ -44,6 +44,13 @@ inspect_document :: proc(doc: ^ir.Document) -> string {
 		}
 	}
 	fmt.sbprintf(&b, "brushes:     %d (%d faces, %d subtractive/other CSG)\n", len(doc.brushes), faces, subtractive)
+	if len(doc.patches) > 0 {
+		points := 0
+		for patch in doc.patches {
+			points += len(patch.points)
+		}
+		fmt.sbprintf(&b, "patches:     %d (%d control points)\n", len(doc.patches), points)
+	}
 	fmt.sbprintf(&b, "windings:    %d authored, %d derived\n", authored, derived)
 	fmt.sbprintf(&b, "entities:    %d (+ world %s)\n", len(doc.entities), doc.world.id)
 

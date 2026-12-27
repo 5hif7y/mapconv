@@ -62,7 +62,8 @@ Supported formats:
   vmf   Source 1 Valve Map Format (text)
   bsp   Source 1 compiled map (import only)
   t3d   Unreal Engine 3 T3D text interchange
-  ccmap Unreal Engine 3 cooked package (inspect/validate only for now)
+  ccmap Unreal Engine 3 cooked package (import only)
+  map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)
 
 Bidirectional support is implemented for both; conversion is not lossless and
 every approximation is reported as a diagnostic.
@@ -253,6 +254,12 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .Source_BSP, true
 	case "t3d", "unreal", "unreal3", "ue3":
 		return .Unreal_T3D, true
+	case "map", "quake3", "idtech3":
+		return .Quake3_MAP, true
+	case "map220", "valve220", "goldsrc":
+		return .Valve_220, true
+	case "map4", "doom3", "idtech4":
+		return .Doom3_MAP, true
 	}
 	return .Unknown, false
 }
@@ -263,7 +270,7 @@ run_convert :: proc(args: Args, text: string) {
 		target = convert.format_from_extension(args.output)
 	}
 	if target == .Unknown {
-		fmt.eprintfln("mapconv: cannot tell the output format from %q; pass --to vmf|t3d", args.output)
+		fmt.eprintfln("mapconv: cannot tell the output format from %q; pass --to vmf|t3d|map|map220|doom3", args.output)
 		os.exit(2)
 	}
 

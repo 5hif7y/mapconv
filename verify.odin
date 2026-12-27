@@ -236,6 +236,14 @@ verify_one :: proc(path: string) -> (report: Verify_Report, ok: bool) {
 		defer delete(data)
 		return verify_bsp(path, data), true
 	}
+	if strings.equal_fold(filepath.ext(path), ".map") {
+		data, read_err := os.read_entire_file(path, context.allocator)
+		if read_err != nil {
+			return Verify_Report{path = path, kind = "map", failed = 1, detail = strings.clone("the file could not be read")}, true
+		}
+		defer delete(data)
+		return verify_map(path, data), true
+	}
 	return report, false
 }
 
@@ -260,7 +268,7 @@ walk_verifiable :: proc(dir: string, out: ^[dynamic]string) {
 		}
 		extension := filepath.ext(path)
 		switch extension {
-		case ".vpk", ".VPK", ".bsp", ".BSP":
+		case ".vpk", ".VPK", ".bsp", ".BSP", ".map":
 			append(out, path)
 		case:
 			delete(path)

@@ -14,6 +14,7 @@ import "../bsp"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../quake"
 import "../profile"
 import "../t3d"
 import "../ue3"
@@ -58,7 +59,7 @@ format_from_extension :: proc(path: string) -> ir.Format {
 	case strings.has_suffix(lower, ".ccmap"):
 		return .UE3_Package
 	case strings.has_suffix(lower, ".map"):
-		return .Valve_220
+		return .Quake3_MAP
 	}
 	return .Unknown
 }
@@ -78,6 +79,10 @@ detect_format :: proc(path: string, contents: string) -> (format: ir.Format, by_
 				return .Source_BSP, false
 			}
 			return .Unknown, false
+		}
+		if by_extension == .Quake3_MAP {
+			// The .map dialects share the extension; the first face tells them apart.
+			return quake.detect(contents), false
 		}
 		if by_extension == .UE3_Package {
 			// Package tag 0x9E2A83C1, little-endian: C1 83 2A 9E.
@@ -114,12 +119,16 @@ has_package_tag :: proc(contents: string) -> bool {
 SUPPORTED_FORMATS :: []ir.Format{ir.Format.Source_VMF, ir.Format.Source_BSP, ir.Format.Unreal_T3D}
 
 is_supported :: proc(f: ir.Format) -> bool {
-	return f == .Source_VMF || f == .Source_BSP || f == .Unreal_T3D || f == .UE3_Package
+	return f != .Unknown
 }
 
 // Compiled formats are import-only: mapconv does not contain a BSP compiler.
 is_target_supported :: proc(f: ir.Format) -> bool {
-	return f == .Source_VMF || f == .Unreal_T3D
+	#partial switch f {
+	case .Source_VMF, .Unreal_T3D, .Quake3_MAP, .Valve_220, .Doom3_MAP:
+		return true
+	}
+	return false
 }
 
 // Engine groups formats that share an authoring model, so their entity classes and
@@ -128,18 +137,38 @@ Engine :: enum {
 	Unknown,
 	Source,
 	Unreal,
+	GoldSrc,
+	IdTech3,
+	IdTech4,
 }
 
 engine_of :: proc(f: ir.Format) -> Engine {
 	switch f {
-	case .Source_VMF, .Source_BSP, .Goldsrc_MAP, .Valve_220:
+	case .Source_VMF, .Source_BSP:
 		return .Source
+	case .Valve_220:
+		return .GoldSrc
+	case .Quake3_MAP:
+		return .IdTech3
+	case .Doom3_MAP:
+		return .IdTech4
 	case .Unreal_T3D, .UE3_Package:
 		return .Unreal
 	case .Unknown:
 		return .Unknown
 	}
 	return .Unknown
+}
+
+// frame_of is the coordinate system a target format is written in.
+frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
+	#partial switch f {
+	case .Unreal_T3D, .UE3_Package:
+		return xform.unreal_3()
+	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+		return quake.frame_of(f)
+	}
+	return xform.source_1()
 }
 
 // import_only runs the importer for a single format without any target, used by
@@ -161,6 +190,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return t3d.import_document(contents, source_path)
 	case .UE3_Package:
 		return ue3.import_document(data, source_path)
+	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+		return quake.import_document(contents, source_path, format)
 	case:
 		diag.err(&d, "convert.unsupported-source", ir.concat("no importer for format ", ir.format_name(format)), source_path)
 		doc := ir.init_document(.Unknown, xform.source_1())
@@ -305,6 +336,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = t3d.import_document(contents, source_path)
 	case .UE3_Package:
 		res.doc, res.diagnostics = ue3.import_document(data, source_path)
+	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+		res.doc, res.diagnostics = quake.import_document(contents, source_path, res.source_format)
 	case:
 		return res
 	}
@@ -317,7 +350,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 
 	// 2. Coordinate and unit transformation, only when the frames differ.
 	if engine_of(res.source_format) != engine_of(res.target_format) {
-		target_cs := res.target_format == .Source_VMF ? xform.source_1() : xform.unreal_3()
+		target_cs := frame_of(res.target_format)
 		transform, ok := xform.transform_between(res.doc.cs, target_cs)
 		if !ok {
 			diag.err(&res.diagnostics, "convert.transform", "cannot build a transform between the two coordinate systems", source_path)
@@ -407,6 +440,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.output = vmf.export_document(&res.doc, &res.diagnostics)
 	case .Unreal_T3D:
 		res.output = t3d.export_document(&res.doc, &res.diagnostics)
+	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+		res.output = quake.export_document(&res.doc, &res.diagnostics, res.target_format)
 	case:
 		return res
 	}
@@ -463,6 +498,20 @@ apply_transform :: proc(doc: ^ir.Document, t: xform.Transform, target: xform.Coo
 			// planes with an estimated bound.
 			if len(face.winding) >= 3 {
 				face.winding = xform.apply_winding(t, face.winding[:])
+			}
+		}
+	}
+	for &patch in doc.patches {
+		for &point in patch.points {
+			point.position = xform.apply_point(t, point.position)
+		}
+		if t.mirrored {
+			// The front of a patch follows its column and row order.
+			for y in 0 ..< patch.height {
+				row := patch.points[y * patch.width:][:patch.width]
+				for i in 0 ..< patch.width / 2 {
+					row[i], row[patch.width - 1 - i] = row[patch.width - 1 - i], row[i]
+				}
 			}
 		}
 	}

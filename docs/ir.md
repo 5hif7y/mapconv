@@ -56,7 +56,17 @@ explicit vertices and is marked `Authored`. Exports that need vertices (T3D)
 re-derive them when the winding is missing; exports that need planes (VMF) ignore
 the winding except to pick three points that reproduce the plane.
 
+## Patch
+
+A curved surface: `width` x `height` Bezier control points by rows, each with a position and a
+normalised texture coordinate, plus the material and the subdivision the source fixes.
+Entities own patches by index, like brushes. Control points are authored data; no
+exporter replaces them silently by triangles.
+
 ## Texture projection
+
+`normalized` projections yield whole textures instead of texels. `rescale_projection` changes
+between the two with the size of the texture (`Material.width`, `height`; 0 when unknown).
 
 `TexProjection` is the world-to-texel map:
 
@@ -111,6 +121,5 @@ them back when converting to the same format and report them when dropped.
 
 ## Format identity
 
-`ir.Format` enumerates the formats the toolkit knows about. `Goldsrc_MAP` and
-`Valve_220` are declared but have no adapter yet; `convert` rejects them with
-`convert.unsupported-source` / `convert.unsupported-target`.
+`ir.Format` enumerates the formats the toolkit knows about; `convert.is_target_supported` says
+which can be written.

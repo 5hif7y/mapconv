@@ -45,6 +45,28 @@ source_1 :: proc() -> CoordinateSystem {
 	}
 }
 
+// The Quake family shares Source's axes: right-handed, +Z up. All of them are read as
+// one inch per unit; docs/coordinates.md lists what was measured and where Quake 3
+// itself is smaller.
+quake_frame :: proc(name, notes: string) -> CoordinateSystem {
+	cs := source_1()
+	cs.name = name
+	cs.notes = notes
+	return cs
+}
+
+goldsrc :: proc() -> CoordinateSystem {
+	return quake_frame("goldsrc", "GoldSrc: 1 unit = 1 inch, Z up, right-handed")
+}
+
+id_tech_3 :: proc() -> CoordinateSystem {
+	return quake_frame("idtech3", "id Tech 3: 1 unit = 1 inch, Z up, right-handed")
+}
+
+id_tech_4 :: proc() -> CoordinateSystem {
+	return quake_frame("idtech4", "id Tech 4: 1 unit = 1 inch, Z up, right-handed")
+}
+
 // Unreal Engine 3: 1 unit == 2 centimeters (Epic's UE3 convention; 1 cm is
 // UE4's), left-handed, +Z up, +X forward and +Y to the right. Expressed in the
 // right-handed canonical frame that Y axis is mirrored, hence diag(1, -1, 1).

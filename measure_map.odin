@@ -1,0 +1,85 @@
+package main
+
+import "core:fmt"
+import "core:mem/virtual"
+import "core:strings"
+
+import "diag"
+import "ir"
+import "quake"
+
+// The IR does not free itself, so a corpus walk gives every file its own arena.
+
+// measure_map credits a text map whole or not at all: the parser accounts for every
+// token, and a file it stops in is a file it does not read.
+measure_map :: proc(data: []u8, measure: ^Measure) {
+	arena: virtual.Arena
+	if virtual.arena_init_growing(&arena) != nil {
+		return
+	}
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	doc, d := quake.import_document(string(data), "")
+	defer free_all(context.temp_allocator)
+	if diag.has_errors(&d) || unread_blocks(&doc) > 0 {
+		measure.uninterpreted = measure.bytes
+		return
+	}
+	measure.interpreted = measure.bytes
+	measure.objects = i64(len(doc.brushes) + len(doc.patches))
+	classes := ir.entity_class_count(&doc)
+	measure.classes = i64(len(classes))
+}
+
+// unread_blocks counts primitives kept as opaque text.
+unread_blocks :: proc(doc: ^ir.Document) -> int {
+	count := 0
+	tally :: proc(e: ir.Entity) -> int {
+		n := 0
+		for x in e.extensions {
+			if strings.has_prefix(x.name, "map.block:") {
+				n += 1
+			}
+		}
+		return n
+	}
+	count += tally(doc.world)
+	for e in doc.entities {
+		count += tally(e)
+	}
+	return count
+}
+
+// verify_map checks the claim a text map can make: written in each dialect and read
+// back, every face keeps its plane and its texture.
+verify_map :: proc(path: string, data: []u8) -> Verify_Report {
+	report := Verify_Report{path = path, kind = "map round trip", bytes = i64(len(data))}
+	outer := context.allocator
+	arena: virtual.Arena
+	if virtual.arena_init_growing(&arena) != nil {
+		return report
+	}
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	defer free_all(context.temp_allocator)
+	doc, d := quake.import_document(string(data), path)
+	if diag.has_errors(&d) {
+		report.failed = 1
+		report.detail = strings.clone(diag.summary(&d), outer)
+		return report
+	}
+	b := strings.builder_make()
+	for format in ([]ir.Format{.Quake3_MAP, .Valve_220, .Doom3_MAP}) {
+		r := quake.round_trip(&doc, format)
+		bad := r.bad_planes + r.bad_textures + r.lost + int(r.unreadable)
+		report.entries += r.faces
+		report.failed += bad
+		report.verified += max(r.faces - r.bad_planes - r.bad_textures, 0)
+		if bad > 0 {
+			fmt.sbprintf(&b, "%s: %d plane(s), %d texture(s), %d lost, worst %.4f units and %.4f texels%s; ",
+				ir.format_name(format), r.bad_planes, r.bad_textures, r.lost, r.worst_plane, r.worst_texel, r.unreadable ? ", unreadable" : "")
+		}
+	}
+	report.detail = strings.clone(strings.to_string(b), outer)
+	return report
+}

@@ -17,6 +17,17 @@ vec3 :: proc(x, y, z: f64) -> Vec3 {
 	return {x, y, z}
 }
 
+// component reads x, y or z by number.
+component :: proc(v: Vec3, axis: int) -> f64 {
+	switch axis {
+	case 0:
+		return v.x
+	case 1:
+		return v.y
+	}
+	return v.z
+}
+
 VEC3_ZERO :: Vec3{0, 0, 0}
 VEC3_X :: Vec3{1, 0, 0}
 VEC3_Y :: Vec3{0, 1, 0}

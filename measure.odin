@@ -167,6 +167,12 @@ measure_one :: proc(path: string) -> Measure {
 		return measure
 	}
 
+	if strings.equal_fold(filepath.ext(path), ".map") {
+		measure.format = strings.clone("map")
+		measure_map(data, &measure)
+		return measure
+	}
+
 	measure.format = strings.clone("ue3")
 	pkg, diagnostics := ue3.parse(data)
 	if diag.has_errors(&diagnostics) {
@@ -229,7 +235,7 @@ walk_corpus :: proc(dir: string, out: ^[dynamic]Measure) {
 		}
 		extension := filepath.ext(path)
 		switch extension {
-		case ".bsp", ".BSP", ".ccmap", ".ccpk", ".u":
+		case ".bsp", ".BSP", ".map", ".ccmap", ".ccpk", ".u":
 			append(out, measure_one(path))
 		}
 	}

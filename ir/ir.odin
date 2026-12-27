@@ -24,8 +24,12 @@ Format :: enum {
 	// Cooked Unreal Engine 3 package (.ccmap). Import to the IR is pending;
 	// the package tables are readable today (see package ue3).
 	UE3_Package,
-	Goldsrc_MAP,
+	// Text .map of the id Tech 3 family: classic or brush-primitive faces, curves.
+	Quake3_MAP,
+	// Text .map with Valve 220 texture axes (GoldSrc, and what q3map2 also reads).
 	Valve_220,
+	// Text .map of id Tech 4: brushDef3 planes and full material paths.
+	Doom3_MAP,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -40,10 +44,12 @@ format_name :: proc(f: Format) -> string {
 		return "unreal3-t3d"
 	case .UE3_Package:
 		return "ue3-package"
-	case .Goldsrc_MAP:
-		return "goldsrc-map"
+	case .Quake3_MAP:
+		return "idtech3-map"
 	case .Valve_220:
 		return "valve220"
+	case .Doom3_MAP:
+		return "idtech4-map"
 	}
 	return "unknown"
 }
@@ -121,6 +127,9 @@ Extension :: struct {
 
 Material :: struct {
 	name:       string,
+	// width and height of the texture in texels; 0 when the asset was not looked at.
+	width:      int,
+	height:     int,
 	extensions: [dynamic]Extension,
 }
 
@@ -151,10 +160,44 @@ TexProjection :: struct {
 	u_scale:  f64,
 	v_scale:  f64,
 	rotation: f64,
+	// normalized projections yield whole textures (1 = one repeat) instead of
+	// texels. Brush primitives and compiled id Tech maps store them, and turning
+	// one into texels needs the size of the texture (Material.width, height).
+	normalized: bool,
 }
 
 default_tex_projection :: proc() -> TexProjection {
 	return {u = geom.VEC3_X, v = geom.VEC3_Y, u_scale = 1, v_scale = 1}
+}
+
+// rescale_projection turns a projection from texels into whole textures or back.
+rescale_projection :: proc(uv: TexProjection, normalized: bool, width, height: int) -> TexProjection {
+	if uv.normalized == normalized {
+		return uv
+	}
+	out := uv
+	w, h := f64(width), f64(height)
+	us := uv.u_scale == 0 ? 1 : uv.u_scale
+	vs := uv.v_scale == 0 ? 1 : uv.v_scale
+	if normalized {
+		out.u_scale = us * w
+		out.v_scale = vs * h
+		out.u_offset /= w
+		out.v_offset /= h
+	} else {
+		// Texel axes read better as unit vectors with a scale.
+		lu, lv := geom.length(uv.u), geom.length(uv.v)
+		if lu > 0 && lv > 0 {
+			out.u = geom.div(uv.u, lu)
+			out.v = geom.div(uv.v, lv)
+			out.u_scale = us / (lu * w)
+			out.v_scale = vs / (lv * h)
+		}
+		out.u_offset *= w
+		out.v_offset *= h
+	}
+	out.normalized = normalized
+	return out
 }
 
 texel_at :: proc(p: TexProjection, point: geom.Vec3) -> (u, v: f64) {
@@ -190,9 +233,33 @@ Face :: struct {
 Brush :: struct {
 	id:         string,
 	op:         Csg_Op,
+	// detail brushes do not split the visibility tree (func_detail in Source, a
+	// content bit in id Tech 3).
+	detail:     bool,
 	faces:      [dynamic]Face,
 	props:      [dynamic]Property,
 	extensions: [dynamic]Extension,
+}
+
+// Patch_Point is one control point of a curved surface. `st` is normalised.
+Patch_Point :: struct {
+	position: geom.Vec3,
+	st:       [2]f64,
+}
+
+// Patch is a grid of biquadratic Bezier pieces, one per 3x3 points that start at an
+// even column and row; neighbours share their border. The control points are the
+// authored curve: evaluating them is the exporter's business.
+Patch :: struct {
+	id:           string,
+	width:        int, // odd, 3 or more
+	height:       int, // odd, 3 or more
+	points:       [dynamic]Patch_Point, // point (x, y) is points[y * width + x]
+	material:     string,
+	// subdivisions is the segment count per piece the source fixes (patchDef3);
+	// 0 leaves it to the reader.
+	subdivisions: [2]int,
+	props:        [dynamic]Property,
 }
 
 Entity :: struct {
@@ -204,6 +271,7 @@ Entity :: struct {
 	has_rotation: bool,
 	props:       [dynamic]Property,
 	brushes:     [dynamic]int,
+	patches:     [dynamic]int,
 	children:    [dynamic]int,
 	parent:      int,
 	extensions:  [dynamic]Extension,
@@ -213,6 +281,7 @@ Document :: struct {
 	metadata:   Metadata,
 	cs:         xform.CoordinateSystem,
 	brushes:    [dynamic]Brush,
+	patches:    [dynamic]Patch,
 	world:      Entity,
 	entities:   [dynamic]Entity,
 	materials:  [dynamic]Material,
@@ -294,6 +363,40 @@ add_brush :: proc(d: ^Document, b: Brush) -> int {
 add_entity :: proc(d: ^Document, e: Entity) -> int {
 	append(&d.entities, e)
 	return len(d.entities) - 1
+}
+
+add_patch :: proc(d: ^Document, p: Patch) -> int {
+	append(&d.patches, p)
+	return len(d.patches) - 1
+}
+
+// add_material records a material name once and returns its index.
+add_material :: proc(d: ^Document, known: ^map[string]int, name: string) -> int {
+	if index, ok := known[name]; ok {
+		return index
+	}
+	append(&d.materials, Material{name = name})
+	known[name] = len(d.materials) - 1
+	return len(d.materials) - 1
+}
+
+// WORLD_EXTENT bounds every map this toolkit reads (id Tech 4 allows 131072).
+WORLD_EXTENT :: 262144.0
+
+// derive_windings evaluates every face polygon from the brush planes and returns how
+// many faces do not survive the clipping (bevels, redundant planes).
+derive_windings :: proc(b: ^Brush) -> (clipped: int) {
+	planes := brush_planes(b)
+	defer delete(planes)
+	bounds := geom.Aabb{{-WORLD_EXTENT, -WORLD_EXTENT, -WORLD_EXTENT}, {WORLD_EXTENT, WORLD_EXTENT, WORLD_EXTENT}}
+	for &face, i in b.faces {
+		face.winding = geom.brush_face_winding(planes[:], i, bounds)
+		face.winding_source = .Derived
+		if len(face.winding) < 3 {
+			clipped += 1
+		}
+	}
+	return
 }
 
 // brush_planes returns the outward planes of a brush, one per face.
@@ -450,6 +553,11 @@ document_bounds :: proc(d: ^Document) -> geom.Aabb {
 		a := brush_bounds(&b)
 		for c in geom.aabb_corners(a) {
 			append(&points, c)
+		}
+	}
+	for patch in d.patches {
+		for point in patch.points {
+			append(&points, point.position)
 		}
 	}
 	if len(points) == 0 {
