@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:strings"
 
+import "convert"
 import "diag"
 import "ir"
 import "quake"
@@ -62,7 +63,7 @@ verify_map :: proc(path: string, data: []u8) -> Verify_Report {
 	defer virtual.arena_destroy(&arena)
 	context.allocator = virtual.arena_allocator(&arena)
 	defer free_all(context.temp_allocator)
-	doc, d := quake.import_document(string(data), path)
+	doc, d := convert.import_only(data, path, {})
 	if diag.has_errors(&d) {
 		report.failed = 1
 		report.detail = strings.clone(diag.summary(&d), outer)

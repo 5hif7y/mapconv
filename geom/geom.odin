@@ -356,3 +356,38 @@ f64_string :: proc(v: f64) -> string {
 vec3_string :: proc(v: Vec3, sep: string = " ") -> string {
 	return fmt.aprintf("%s%s%s%s%s", f64_string(v.x), sep, f64_string(v.y), sep, f64_string(v.z))
 }
+
+// map_points picks three points that give a face its plane back when a map compiler
+// reads them. Corners of the evaluated polygon are preferred, spread as wide as
+// possible: they are usually whole numbers, and wide triangles lose the least to
+// rounding. The first corners of a polygon can be collinear or almost the same point,
+// which vbsp refuses as "bad normal".
+map_points :: proc(winding: []Vec3, plane: Plane) -> [3]Vec3 {
+	n := len(winding)
+	best := 0.0
+	out: [3]Vec3
+	for i in 0 ..< n {
+		for j in i + 1 ..< n {
+			for k in j + 1 ..< n {
+				a, b, c := winding[i], winding[j], winding[k]
+				area := length(cross(sub(a, b), sub(c, b)))
+				if area > best * 1.001 + 1e-6 {
+					best = area
+					out = {a, b, c}
+				}
+			}
+		}
+	}
+	if best > 0.5 {
+		if found, ok := plane_from_points(out[0], out[1], out[2]); ok {
+			if dot(found.normal, plane.normal) < 0 {
+				out[0], out[2] = out[2], out[0]
+			}
+			return out
+		}
+	}
+	a, b, c := plane_points(plane)
+	// Unit-long arms would lose the direction in the rounding.
+	ARM :: 1024
+	return {add(b, mul(sub(a, b), ARM)), b, add(b, mul(sub(c, b), ARM))}
+}

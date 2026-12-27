@@ -60,7 +60,8 @@ audit only:
 
 Supported formats:
   vmf   Source 1 Valve Map Format (text)
-  bsp   Source 1 compiled map (import only)
+  bsp   compiled map (import only): Source 1, id Tech 3 (Quake 3, RTCW, ET, Jedi
+        Academy, FAKK2); the signature decides
   t3d   Unreal Engine 3 T3D text interchange
   ccmap Unreal Engine 3 cooked package (import only)
   map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)
@@ -256,6 +257,8 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .Unreal_T3D, true
 	case "map", "quake3", "idtech3":
 		return .Quake3_MAP, true
+	case "bsp3", "ibsp", "quake3-bsp":
+		return .Quake3_BSP, true
 	case "map220", "valve220", "goldsrc":
 		return .Valve_220, true
 	case "map4", "doom3", "idtech4":

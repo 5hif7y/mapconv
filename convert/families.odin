@@ -1,0 +1,420 @@
+package convert
+
+import "core:fmt"
+import "core:math"
+import "core:sort"
+import "core:strconv"
+import "core:strings"
+import "../diag"
+import "../geom"
+import "../ir"
+import "../profile"
+
+family_of :: proc(e: Engine) -> ^profile.Family {
+	#partial switch e {
+	case .IdTech3:
+		return &profile.FAMILY_ID_TECH_3
+	case .GoldSrc:
+		return &profile.FAMILY_GOLDSRC
+	case .IdTech4:
+		return &profile.FAMILY_ID_TECH_4
+	}
+	return nil
+}
+
+// QUAKE_TO_SOURCE_LIGHT turns a Quake light value into Source brightness. Quake 3 lights
+// a point at distance d with 7500 * light / d^2; Source gives the brightness as the
+// value at 100 units, falling with d^2 too.
+QUAKE_TO_SOURCE_LIGHT :: 7500.0 / (100.0 * 100.0)
+
+QUAKE_DEFAULT_LIGHT :: 300.0
+
+// LIFT keeps a spawn's hull clear of the floor.
+LIFT :: 1.0
+
+Tally :: struct {
+	mapped:   map[string]int, // "a -> b (note)"
+	unmapped: map[string]int,
+}
+
+// to_source rewrites the entities, lights and tool textures of a family as Source 1.
+to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^diag.Diagnostics) {
+	places := make(map[string]geom.Vec3)
+	defer delete(places)
+	for e in doc.entities {
+		if name, ok := ir.property_string(e.props[:], "targetname"); ok {
+			places[name] = e.origin
+		}
+	}
+	tally: Tally
+	kept := make([dynamic]ir.Entity, 0, len(doc.entities))
+	for &entity in doc.entities {
+		if strings.equal_fold(entity.class_name, "light") || strings.equal_fold(entity.class_name, "lightJunior") || strings.equal_fold(entity.class_name, "dlight") {
+			light_to_source(&entity, engine, places)
+		}
+		if rename(doc, f, &entity, true, &tally) {
+			continue
+		}
+		if strings.has_prefix(entity.class_name, "info_player_") {
+			entity.origin.z -= f.spawn_height - LIFT
+		}
+		direction_to_source(&entity)
+		append(&kept, entity)
+	}
+	doc.entities = kept
+	report_tally(&tally, dg)
+
+	changed := 0
+	swap_material :: proc(f: ^profile.Family, material: ^string, flags: u32, engine: Engine) -> bool {
+		// Bit 2 of the surface flags is "sky" in every id Tech 3 game.
+		if (engine == .IdTech3 && flags & 4 != 0) || profile.is_sky(f, material^) {
+			material^ = "TOOLS/TOOLSSKYBOX"
+			return true
+		}
+		if tool, ok := profile.family_tool_to_source(f, material^); ok {
+			material^ = tool
+			return true
+		}
+		return false
+	}
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			changed += swap_material(f, &face.material, face.flags, engine) ? 1 : 0
+		}
+	}
+	for &patch in doc.patches {
+		changed += swap_material(f, &patch.material, 0, engine) ? 1 : 0
+	}
+	if changed > 0 {
+		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler or sky textures renamed to Source's", changed))
+	}
+}
+
+// from_source is the way back.
+from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^diag.Diagnostics) {
+	tally: Tally
+	kept := make([dynamic]ir.Entity, 0, len(doc.entities))
+	outputs := 0
+	for &entity in doc.entities {
+		if strings.equal_fold(entity.class_name, "func_detail") {
+			for i in entity.brushes {
+				doc.brushes[i].detail = true
+			}
+			give_to_world(doc, &entity)
+			continue
+		}
+		for x in entity.extensions {
+			outputs += x.name == "vmf.block:connections" ? 1 : 0
+		}
+		if strings.has_prefix(entity.class_name, "light") {
+			light_from_source(&entity, engine, doc, &kept)
+		}
+		if strings.has_prefix(entity.class_name, "info_player_") {
+			entity.origin.z += f.spawn_height
+		}
+		if rename(doc, f, &entity, false, &tally) {
+			continue
+		}
+		direction_from_source(&entity)
+		append(&kept, entity)
+	}
+	doc.entities = kept
+	report_tally(&tally, dg)
+	if outputs > 0 {
+		diag.warn(dg, "convert.outputs-dropped", fmt.aprintf("%d entit(ies) lose their Source outputs; the target family links entities by name only", outputs))
+	}
+	changed := 0
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			if tool, ok := profile.family_tool_from_source(f, face.material); ok {
+				face.material = tool
+				changed += 1
+			}
+		}
+	}
+	if changed > 0 {
+		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler textures renamed to the target's", changed))
+	}
+}
+
+give_to_world :: proc(doc: ^ir.Document, e: ^ir.Entity) {
+	append(&doc.world.brushes, ..e.brushes[:])
+	append(&doc.world.patches, ..e.patches[:])
+	append(&doc.world.meshes, ..e.meshes[:])
+}
+
+// rename maps the class and returns true when the entity is gone.
+rename :: proc(doc: ^ir.Document, f: ^profile.Family, e: ^ir.Entity, to_source: bool, tally: ^Tally) -> bool {
+	target, note, found := profile.family_class(f, e.class_name, to_source)
+	if !found {
+		tally.unmapped[e.class_name] += 1
+		return false
+	}
+	if target == e.class_name {
+		return false
+	}
+	if target == "" {
+		give_to_world(doc, e)
+		tally.mapped[fmt.aprintf("%s -> world%s%s", e.class_name, note == "" ? "" : ": ", note)] += 1
+		return true
+	}
+	tally.mapped[fmt.aprintf("%s -> %s%s%s", e.class_name, target, note == "" ? "" : ": ", note)] += 1
+	e.class_name = target
+	return false
+}
+
+report_tally :: proc(t: ^Tally, dg: ^diag.Diagnostics) {
+	sorted :: proc(m: map[string]int) -> []string {
+		keys := make([dynamic]string, 0, len(m))
+		for k in m {
+			append(&keys, k)
+		}
+		sort.quick_sort(keys[:])
+		return keys[:]
+	}
+	for k in sorted(t.mapped) {
+		diag.info(dg, "convert.class-mapped", fmt.aprintf("%d x %s", t.mapped[k], k))
+	}
+	for k in sorted(t.unmapped) {
+		diag.warn(dg, "convert.unmapped-class", fmt.aprintf("%d x '%s' has no counterpart; the class name is kept", t.unmapped[k], k))
+	}
+	delete(t.mapped)
+	delete(t.unmapped)
+}
+
+remove_property :: proc(props: ^[dynamic]ir.Property, key: string) {
+	for i := len(props) - 1; i >= 0; i -= 1 {
+		if strings.equal_fold(props[i].key, key) {
+			ordered_remove(props, i)
+		}
+	}
+}
+
+set_text :: proc(e: ^ir.Entity, key, value: string) {
+	remove_property(&e.props, key)
+	ir.push_property(&e.props, key, value, value)
+}
+
+MOVERS := []string{"func_door", "func_button", "trigger_push", "func_water"}
+
+is_mover :: proc(class_name: string) -> bool {
+	for m in MOVERS {
+		if strings.equal_fold(m, class_name) {
+			return true
+		}
+	}
+	return false
+}
+
+// direction_to_source: Quake gives movers and actors one "angle". Source movers read
+// "movedir", and everything else "angles".
+direction_to_source :: proc(e: ^ir.Entity) {
+	angle, has_angle := ir.find_property(e.props[:], "angle")
+	_, has_angles := ir.find_property(e.props[:], "angles")
+	if !has_angle && !has_angles {
+		return
+	}
+	_ = angle
+	if is_mover(e.class_name) {
+		set_text(e, "movedir", geom.vec3_string(e.angles))
+		remove_property(&e.props, "angles")
+		e.angles = geom.VEC3_ZERO
+	}
+	remove_property(&e.props, "angle")
+}
+
+direction_from_source :: proc(e: ^ir.Entity) {
+	text, ok := ir.property_string(e.props[:], "movedir")
+	if !ok {
+		return
+	}
+	direction, _ := ir.parse_vec3_loose(text)
+	remove_property(&e.props, "movedir")
+	remove_property(&e.props, "angles")
+	e.angles = geom.VEC3_ZERO
+	value := geom.f64_string(direction.y)
+	if direction.x == -90 {
+		value = "-1"
+	} else if direction.x == 90 {
+		value = "-2"
+	}
+	set_text(e, "angle", value)
+}
+
+light_to_source :: proc(e: ^ir.Entity, engine: Engine, places: map[string]geom.Vec3) {
+	if engine == .GoldSrc {
+		// Same keys and meaning; one number alone is a white light.
+		if text, ok := ir.property_string(e.props[:], "_light"); ok && len(strings.fields(text, context.temp_allocator)) == 1 {
+			set_text(e, "_light", fmt.aprintf("255 255 255 %s", strings.trim_space(text)))
+		}
+		return
+	}
+	color := geom.Vec3{1, 1, 1}
+	if c, ok := ir.property_vec3(e.props[:], "_color"); ok {
+		color = c
+	}
+	if peak := max(color.x, color.y, color.z); peak > 0 {
+		color = geom.div(color, peak)
+	}
+	brightness: f64
+	if engine == .IdTech4 {
+		// id Tech 4 lights a box and the material sets the falloff: use the box as reach.
+		radius := geom.Vec3{300, 300, 300}
+		if r, ok := ir.property_vec3(e.props[:], "light_radius"); ok {
+			radius = r
+		}
+		reach := (abs(radius.x) + abs(radius.y) + abs(radius.z)) / 3
+		brightness = reach
+		set_text(e, "_zero_percent_distance", geom.f64_string(math.round(reach)))
+		set_text(e, "_fifty_percent_distance", geom.f64_string(math.round(reach / 2)))
+		remove_property(&e.props, "light_radius")
+	} else {
+		value, ok := ir.property_f64(e.props[:], "light")
+		if !ok || value == 0 {
+			value = QUAKE_DEFAULT_LIGHT
+		}
+		brightness = value * QUAKE_TO_SOURCE_LIGHT
+		remove_property(&e.props, "light")
+	}
+	set_text(e, "_light", fmt.aprintf("%d %d %d %d", clamp_byte(color.x * 255), clamp_byte(color.y * 255), clamp_byte(color.z * 255), int(math.round(brightness))))
+	remove_property(&e.props, "_color")
+	target, has_target := ir.property_string(e.props[:], "target")
+	if !has_target || engine != .IdTech3 {
+		return
+	}
+	aim, found := places[target]
+	if !found {
+		return
+	}
+	// A Quake light with a target is a spot; "radius" is the cone's at the target.
+	d := geom.sub(aim, e.origin)
+	flat := math.hypot(d.x, d.y)
+	distance := geom.length(d)
+	if distance < 1 {
+		return
+	}
+	radius, has_radius := ir.property_f64(e.props[:], "radius")
+	if !has_radius || radius == 0 {
+		radius = 64
+	}
+	cone := math.to_degrees(math.atan2(radius, distance))
+	e.class_name = "light_spot"
+	e.angles = {0, math.to_degrees(math.atan2(d.y, d.x)), 0}
+	set_text(e, "angles", geom.vec3_string(e.angles))
+	// The light compiler reads pitch as elevation: -90 looks down.
+	set_text(e, "pitch", geom.f64_string(math.to_degrees(math.atan2(d.z, flat))))
+	set_text(e, "_cone", geom.f64_string(math.round(cone)))
+	set_text(e, "_inner_cone", geom.f64_string(math.round(cone * 0.8)))
+	remove_property(&e.props, "radius")
+	remove_property(&e.props, "target")
+}
+
+light_from_source :: proc(e: ^ir.Entity, engine: Engine, doc: ^ir.Document, extra: ^[dynamic]ir.Entity) {
+	if engine == .GoldSrc {
+		return
+	}
+	text, ok := ir.property_string(e.props[:], "_light")
+	if !ok {
+		return
+	}
+	color, brightness, parsed := parse_source_light(text)
+	if !parsed {
+		return
+	}
+	peak := max(color.x, color.y, color.z, 1)
+	set_text(e, "_color", geom.vec3_string(geom.div(color, peak)))
+	remove_property(&e.props, "_light")
+	if engine == .IdTech4 {
+		reach := brightness
+		if zero, has := ir.property_f64(e.props[:], "_zero_percent_distance"); has && zero > 0 {
+			reach = zero
+		}
+		r := geom.f64_string(math.round(max(reach, 32)))
+		set_text(e, "light_radius", strings.concatenate({r, " ", r, " ", r}))
+	} else {
+		set_text(e, "light", geom.f64_string(math.round(brightness / QUAKE_TO_SOURCE_LIGHT)))
+	}
+	if !strings.equal_fold(e.class_name, "light_spot") {
+		return
+	}
+	e.class_name = "light"
+	if engine != .IdTech3 {
+		return
+	}
+	pitch, has_pitch := ir.property_f64(e.props[:], "pitch")
+	if !has_pitch {
+		pitch = e.angles.x
+	}
+	cone, has_cone := ir.property_f64(e.props[:], "_cone")
+	if !has_cone {
+		cone = 45
+	}
+	DISTANCE :: 128.0
+	p, y := math.to_radians(pitch), math.to_radians(e.angles.y)
+	direction := geom.Vec3{math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p)}
+	name := fmt.aprintf("mapconv_spot_%d", len(extra))
+	aim := ir.make_entity("", "info_null")
+	aim.origin = geom.add(e.origin, geom.mul(direction, DISTANCE))
+	set_text(&aim, "targetname", name)
+	append(extra, aim)
+	set_text(e, "target", name)
+	set_text(e, "radius", geom.f64_string(math.round(DISTANCE * math.tan(math.to_radians(min(cone, 80))))))
+	for key in ([]string{"pitch", "_cone", "_inner_cone", "angles"}) {
+		remove_property(&e.props, key)
+	}
+	e.angles = geom.VEC3_ZERO
+}
+
+// texel_projections gives every face a projection in texels, for formats that have no
+// other kind, and says how many textures had to be guessed.
+texel_projections :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	NOMINAL :: 128
+	sizes := make(map[string][2]int)
+	defer delete(sizes)
+	guessed := make(map[string]bool)
+	defer delete(guessed)
+	for m in doc.materials {
+		if m.width > 0 && m.height > 0 {
+			sizes[m.name] = {m.width, m.height}
+		}
+	}
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			if !face.uv.normalized {
+				continue
+			}
+			size, known := sizes[face.material]
+			if !known {
+				size = {NOMINAL, NOMINAL}
+				guessed[face.material] = true
+			}
+			face.uv = ir.rescale_projection(face.uv, false, size[0], size[1])
+		}
+	}
+	if len(guessed) > 0 {
+		diag.warn(dg, "convert.texture-size-unknown", fmt.aprintf("the size of %d texture(s) is unknown; their mapping assumes %d x %d texels", len(guessed), NOMINAL, NOMINAL))
+	}
+}
+
+// details_to_entity gathers the world's detail brushes in one func_detail, which is how
+// Source spells the bit.
+details_to_entity :: proc(doc: ^ir.Document) -> int {
+	detail := ir.make_entity("", "func_detail")
+	kept := make([dynamic]int, 0, len(doc.world.brushes))
+	for i in doc.world.brushes {
+		append(doc.brushes[i].detail ? &detail.brushes : &kept, i)
+	}
+	if len(detail.brushes) == 0 {
+		delete(kept)
+		return 0
+	}
+	doc.world.brushes = kept
+	ir.add_entity(doc, detail)
+	return len(detail.brushes)
+}
+
+// parse_number reads a loose number, 0 when there is none.
+parse_number :: proc(s: string) -> f64 {
+	v, _ := strconv.parse_f64(strings.trim_space(s))
+	return v
+}

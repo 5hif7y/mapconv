@@ -178,11 +178,98 @@ import_solid :: proc(n: ^Node, doc: ^ir.Document, d: ^diag.Diagnostics, path: st
 	for &face, i in brush.faces {
 		face.winding = geom.brush_face_winding(planes[:], i, bounds)
 		face.winding_source = .Derived
+		import_dispinfo(&face, d, object)
 		if len(face.winding) < 3 {
 			diag.warn(d, "vmf.face-clipped-away", "face does not survive clipping against the other side planes", object)
 		}
 	}
 	return ir.add_brush(doc, brush)
+}
+
+// import_dispinfo turns a preserved dispinfo block into the face's grid.
+import_dispinfo :: proc(face: ^ir.Face, d: ^diag.Diagnostics, object: string) {
+	for x, at in face.extensions {
+		if x.name != "vmf.block:dispinfo" {
+			continue
+		}
+		scratch := diag.init()
+		tree := parse_tree(x.data, &scratch, "")
+		if len(tree.nodes) == 0 {
+			return
+		}
+		node := &tree.nodes[0]
+		power_text, _ := node_value(node, "power")
+		power := int(normalize_f64(power_text))
+		start_text, _ := node_value(node, "startposition")
+		start, _ := ir.parse_vec3_loose(strings.trim(start_text, "[]"))
+		elevation_text, _ := node_value(node, "elevation")
+		elevation := normalize_f64(elevation_text)
+		grid, ok := ir.make_grid(face.winding[:], start, power)
+		if !ok {
+			diag.warn(d, "vmf.bad-displacement", "a displacement needs a four-sided face and a power from 1 to 4; the face stays flat", object)
+			return
+		}
+		n := ir.grid_side(grid)
+		for &block in node.children {
+			if !block.is_block {
+				continue
+			}
+			for &row in block.children {
+				if !strings.has_prefix(row.name, "row") {
+					continue
+				}
+				i, _ := strconv.parse_int(row.name[3:])
+				fields := strings.fields(row.value, context.temp_allocator)
+				if i < 0 || i >= n {
+					continue
+				}
+				for j in 0 ..< n {
+					point := &grid.points[i * n + j]
+					switch block.name {
+					case "offsets":
+						if j * 3 + 2 < len(fields) {
+							point^ = geom.add(point^, {normalize_f64(fields[j * 3]), normalize_f64(fields[j * 3 + 1]), normalize_f64(fields[j * 3 + 2])})
+						}
+					case "alphas":
+						if j < len(fields) {
+							grid.alphas[i * n + j] = normalize_f64(fields[j])
+						}
+					case "normals":
+						if j * 3 + 2 >= len(fields) {
+							continue
+						}
+						distance := displacement_distance(node, i, j)
+						direction := geom.Vec3{normalize_f64(fields[j * 3]), normalize_f64(fields[j * 3 + 1]), normalize_f64(fields[j * 3 + 2])}
+						point^ = geom.add(point^, geom.mul(direction, distance))
+					}
+				}
+			}
+		}
+		if elevation != 0 {
+			for &p in grid.points {
+				p = geom.add(p, geom.mul(face.plane.normal, elevation))
+			}
+		}
+		face.grid = grid
+		ordered_remove(&face.extensions, at)
+		return
+	}
+}
+
+displacement_distance :: proc(node: ^Node, i, j: int) -> f64 {
+	for &block in node.children {
+		if block.is_block && block.name == "distances" {
+			for &row in block.children {
+				if strings.has_prefix(row.name, "row") {
+					if number, _ := strconv.parse_int(row.name[3:]); number == i {
+						fields := strings.fields(row.value, context.temp_allocator)
+						return j < len(fields) ? normalize_f64(fields[j]) : 0
+					}
+				}
+			}
+		}
+	}
+	return 0
 }
 
 import_side :: proc(n: ^Node, doc: ^ir.Document, d: ^diag.Diagnostics, path: string, object: string) -> ir.Face {

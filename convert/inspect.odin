@@ -51,6 +51,13 @@ inspect_document :: proc(doc: ^ir.Document) -> string {
 		}
 		fmt.sbprintf(&b, "patches:     %d (%d control points)\n", len(doc.patches), points)
 	}
+	if len(doc.meshes) > 0 {
+		triangles := 0
+		for mesh in doc.meshes {
+			triangles += len(mesh.indices) / 3
+		}
+		fmt.sbprintf(&b, "meshes:      %d (%d triangles)\n", len(doc.meshes), triangles)
+	}
 	fmt.sbprintf(&b, "windings:    %d authored, %d derived\n", authored, derived)
 	fmt.sbprintf(&b, "entities:    %d (+ world %s)\n", len(doc.entities), doc.world.id)
 

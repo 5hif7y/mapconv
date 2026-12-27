@@ -15,6 +15,7 @@ import "core:strings"
 
 import "bsp"
 import "diag"
+import "q3bsp"
 import "vpk"
 
 Verify_Report :: struct {
@@ -234,6 +235,9 @@ verify_one :: proc(path: string) -> (report: Verify_Report, ok: bool) {
 			return Verify_Report{path = path, kind = "bsp", failed = 1, detail = strings.clone("the file could not be read")}, true
 		}
 		defer delete(data)
+		if q3bsp.detect(data) != .None {
+			return verify_map(path, data), true
+		}
 		return verify_bsp(path, data), true
 	}
 	if strings.equal_fold(filepath.ext(path), ".map") {

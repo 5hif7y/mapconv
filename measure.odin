@@ -18,6 +18,7 @@ import "core:strings"
 
 import "bsp"
 import "diag"
+import "q3bsp"
 import "ue3"
 
 // Schema is the version of the document. A reader that does not know it must refuse the
@@ -143,6 +144,19 @@ measure_one :: proc(path: string) -> Measure {
 	measure.bytes = i64(len(data))
 
 	if strings.has_suffix(path, ".bsp") || strings.has_suffix(path, ".BSP") {
+		if q3bsp.detect(data) != .None {
+			measure.format = strings.clone("bsp3")
+			audit := q3bsp.audit(data)
+			defer q3bsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
 		measure.format = strings.clone("bsp")
 		audit := bsp.audit_lumps(data)
 		// What the reader explains is the lump bytes it attributed, plus the header it

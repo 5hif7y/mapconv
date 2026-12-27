@@ -242,7 +242,8 @@ write_side :: proc(w: ^Writer, indent: int, f: ^ir.Face, dg: ^diag.Diagnostics) 
 	write_line(w, indent, "side")
 	write_line(w, indent, "{")
 	write_kv(w, indent + 1, "id", alloc_id(&w.ids, ""))
-	p0, p1, p2 := plane_output_points(f)
+	points := geom.map_points(f.winding[:], f.plane)
+	p0, p1, p2 := points[0], points[1], points[2]
 	write_kv(w, indent + 1, "plane", fmt.aprintf("(%s) (%s) (%s)", geom.vec3_string(p0), geom.vec3_string(p1), geom.vec3_string(p2)))
 	material := f.material
 	if material == "TOOLS/NODRAW" || material == "tools/nodraw" {
@@ -265,6 +266,9 @@ write_side :: proc(w: ^Writer, indent: int, f: ^ir.Face, dg: ^diag.Diagnostics) 
 	write_kv(w, indent + 1, "rotation", geom.f64_string(f.uv.rotation))
 	write_kv(w, indent + 1, "lightmapscale", geom.f64_string(f.lightmap_scale))
 	write_kv(w, indent + 1, "smoothing_groups", fmt.aprintf("%d", f.smoothing_groups))
+	if f.grid != nil {
+		write_dispinfo(w, indent + 1, f)
+	}
 	for p in f.props {
 		if is_foreign_key(p.key) {
 			w.skipped_foreign += 1
@@ -277,6 +281,62 @@ write_side :: proc(w: ^Writer, indent: int, f: ^ir.Face, dg: ^diag.Diagnostics) 
 		write_kv(w, indent + 1, key, value_text(p))
 	}
 	write_extensions(w, indent + 1, f.extensions[:], w.opts.preserved_extensions)
+	write_close(w, indent)
+}
+
+// write_dispinfo stores each vertex as a direction and a distance from the flat base.
+write_dispinfo :: proc(w: ^Writer, indent: int, f: ^ir.Face) {
+	g := f.grid
+	n := ir.grid_side(g)
+	write_open(w, indent, "dispinfo")
+	write_kv(w, indent + 1, "power", fmt.tprintf("%d", g.power))
+	write_kv(w, indent + 1, "startposition", fmt.tprintf("[%s]", geom.vec3_string(g.base[0])))
+	write_kv(w, indent + 1, "elevation", "0")
+	write_kv(w, indent + 1, "subdiv", "0")
+	Row :: enum {
+		normals,
+		distances,
+		offsets,
+		offset_normals,
+		alphas,
+		triangle_tags,
+	}
+	for kind in Row {
+		write_open(w, indent + 1, fmt.tprint(kind))
+		rows := kind == .triangle_tags ? n - 1 : n
+		for i in 0 ..< rows {
+			b := strings.builder_make(context.temp_allocator)
+			for j in 0 ..< (kind == .triangle_tags ? 2 * (n - 1) : n) {
+				if j > 0 {
+					strings.write_byte(&b, ' ')
+				}
+				switch kind {
+				case .normals, .distances:
+					shift := geom.sub(g.points[i * n + j], ir.grid_base(g, i, j))
+					distance := geom.length(shift)
+					direction := distance > 1e-6 ? geom.div(shift, distance) : f.plane.normal
+					if kind == .normals {
+						fmt.sbprintf(&b, "%.6f %.6f %.6f", direction.x, direction.y, direction.z)
+					} else {
+						strings.write_string(&b, geom.f64_string(distance))
+					}
+				case .offsets:
+					strings.write_string(&b, "0 0 0")
+				case .offset_normals:
+					strings.write_string(&b, geom.vec3_string(f.plane.normal))
+				case .alphas:
+					strings.write_string(&b, geom.f64_string(g.alphas[i * n + j]))
+				case .triangle_tags:
+					strings.write_string(&b, "0")
+				}
+			}
+			write_kv(w, indent + 2, fmt.tprintf("row%d", i), strings.to_string(b))
+		}
+		write_close(w, indent + 1)
+	}
+	write_open(w, indent + 1, "allowed_verts")
+	write_kv(w, indent + 2, "10", "-1 -1 -1 -1 -1 -1 -1 -1 -1 -1")
+	write_close(w, indent + 1)
 	write_close(w, indent)
 }
 
@@ -295,25 +355,6 @@ tex_axis_string :: proc(axis: geom.Vec3, offset, scale: f64) -> string {
 		geom.f64_string(offset),
 		geom.f64_string(scale == 0 ? 1 : scale),
 	)
-}
-
-// plane_output_points returns the three points VMF stores for a face. The format
-// wants them in the order that reproduces the outward normal through
-// cross(p0 - p1, p2 - p1), which is the reverse of the counter-clockwise
-// winding the IR keeps.
-plane_output_points :: proc(f: ^ir.Face) -> (p0, p1, p2: geom.Vec3) {
-	w := f.winding
-	if len(w) >= 3 {
-		q0, q1, q2 := w[2], w[1], w[0]
-		if p, ok := geom.plane_from_points(q0, q1, q2); ok {
-			if geom.dot(p.normal, f.plane.normal) > 0 {
-				return q0, q1, q2
-			}
-			return w[0], w[1], w[2]
-		}
-	}
-	a, b, c := geom.plane_points(f.plane)
-	return a, b, c
 }
 
 write_extensions :: proc(w: ^Writer, indent: int, exts: []ir.Extension, enabled: bool) {

@@ -13,3 +13,4 @@
 *.exe
 *.pdb
 __pycache__/
+*.mdmp

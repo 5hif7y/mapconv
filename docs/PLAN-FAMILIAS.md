@@ -14,9 +14,9 @@ The state of each row is kept up to date here.
 | `.map` classic (Quake 3, RTCW, ET, FAKK2, CoD1 collision maps) | authored | from the brushes | `patchDef2` | entity `model` key | text | **reads and writes** |
 | `.map` Valve 220 (GoldSrc) | authored | from the brushes | none | entity `model` key | text | **reads and writes** |
 | `.map` brush primitives (`brushDef`) | authored | from the brushes | `patchDef2`, `patchDef3` | entity `model` key | text | **reads and writes** |
-| IBSP 46 (Q3), 47 (RTCW, ET) | compiled, complete | polygons, meshes | control points kept | baked into meshes | text | planned |
-| RBSP 1 (Jedi Academy) | as IBSP | as IBSP, 4 light layers | as IBSP | baked | text | planned |
-| FAKK 12 (FAKK2) | as IBSP | as IBSP | as IBSP | baked, `.tik` by entity | text | planned |
+| IBSP 46 (Q3), 47 (RTCW, ET) | compiled, complete | polygons, meshes | control points kept | baked into meshes | text | **reads** |
+| RBSP 1 (Jedi Academy) | as IBSP | as IBSP, 4 light layers | as IBSP | baked | text | **reads** |
+| FAKK 12 (FAKK2) | as IBSP | as IBSP | as IBSP | baked, `.tik` by entity | text | **reads** |
 | BSP 30 (GoldSrc) | **none**: a BSP tree and clip hulls | polygons | none | entity `model` key | text | planned |
 | IBSP 59 (CoD1) | compiled | triangle soups | tessellated by the compiler | xmodel by entity | text | planned |
 | Doom 3 `.map` | authored (`brushDef3`) | from the brushes | `patchDef2`, `patchDef3` | entity `model` key | text | **reads and writes**, no real data measured |

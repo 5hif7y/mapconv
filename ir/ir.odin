@@ -30,6 +30,8 @@ Format :: enum {
 	Valve_220,
 	// Text .map of id Tech 4: brushDef3 planes and full material paths.
 	Doom3_MAP,
+	// Compiled id Tech 3 and relatives: IBSP 46 and 47, RBSP 1, FAKK 12. Import only.
+	Quake3_BSP,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -50,6 +52,8 @@ format_name :: proc(f: Format) -> string {
 		return "valve220"
 	case .Doom3_MAP:
 		return "idtech4-map"
+	case .Quake3_BSP:
+		return "idtech3-bsp"
 	}
 	return "unknown"
 }
@@ -213,6 +217,56 @@ Winding_Source :: enum {
 	Derived,
 }
 
+// Grid is a displaced face: (2^power + 1)^2 points over a quad. Row i runs from
+// base[0] to base[1] and column j from base[0] to base[3]; the front of the surface is
+// on the side of the face normal. Source calls it a displacement.
+Grid :: struct {
+	power:  int,
+	base:   [4]geom.Vec3,
+	points: [dynamic]geom.Vec3, // point (i, j) is points[i * (2^power + 1) + j]
+	alphas: [dynamic]f64, // blend between the two textures of the material, 0 to 255
+}
+
+grid_side :: proc(g: ^Grid) -> int {
+	return 1 << uint(g.power) + 1
+}
+
+// grid_base is where grid point (i, j) sits before being displaced.
+grid_base :: proc(g: ^Grid, i, j: int) -> geom.Vec3 {
+	steps := f64(int(1) << uint(g.power))
+	a := geom.lerp(g.base[0], g.base[1], f64(i) / steps)
+	b := geom.lerp(g.base[3], g.base[2], f64(i) / steps)
+	return geom.lerp(a, b, f64(j) / steps)
+}
+
+// make_grid lays an undisplaced grid over a four-sided face. `start` picks the corner
+// base[0]; the winding is counter-clockwise and the base clockwise.
+make_grid :: proc(winding: []geom.Vec3, start: geom.Vec3, power: int) -> (g: ^Grid, ok: bool) {
+	if len(winding) != 4 || power < 1 || power > 4 {
+		return nil, false
+	}
+	first := 0
+	for p, i in winding {
+		if geom.length_sq(geom.sub(p, start)) < geom.length_sq(geom.sub(winding[first], start)) {
+			first = i
+		}
+	}
+	g = new(Grid)
+	g.power = power
+	for i in 0 ..< 4 {
+		g.base[i] = winding[(first - i + 4) % 4]
+	}
+	n := grid_side(g)
+	g.points = make([dynamic]geom.Vec3, n * n)
+	g.alphas = make([dynamic]f64, n * n)
+	for i in 0 ..< n {
+		for j in 0 ..< n {
+			g.points[i * n + j] = grid_base(g, i, j)
+		}
+	}
+	return g, true
+}
+
 // Face is one planar side of a brush. `plane` is authored (or reconstructed
 // from authored data); `winding` is evaluated geometry and must never be the
 // only record of the face.
@@ -226,6 +280,8 @@ Face :: struct {
 	flags:           u32,
 	lightmap_scale:  f64,
 	smoothing_groups: int,
+	// grid is set on a displaced face; the brush then only carries it.
+	grid:            ^Grid,
 	props:           [dynamic]Property,
 	extensions:      [dynamic]Extension,
 }
@@ -262,6 +318,38 @@ Patch :: struct {
 	props:        [dynamic]Property,
 }
 
+Mesh_Role :: enum {
+	// Both is a mesh the player sees and collides with.
+	Both,
+	Drawn,
+	Collision,
+}
+
+Mesh_Vertex :: struct {
+	position: geom.Vec3,
+	normal:   geom.Vec3,
+	st:       [2]f64, // normalised texture coordinate
+	color:    [4]u8,
+}
+
+Mesh_Section :: struct {
+	material:    string,
+	first_index: int,
+	index_count: int,
+}
+
+// Mesh is a set of triangles the source stores as triangles: a baked model, a level
+// with no solids. It can be open, so it has no inside and never becomes a brush by
+// itself. Triangles are counter-clockwise seen from the front, like face windings.
+Mesh :: struct {
+	id:       string,
+	role:     Mesh_Role,
+	vertices: [dynamic]Mesh_Vertex,
+	indices:  [dynamic]u32,
+	sections: [dynamic]Mesh_Section,
+	props:    [dynamic]Property,
+}
+
 Entity :: struct {
 	id:          string,
 	class_name:  string,
@@ -272,6 +360,7 @@ Entity :: struct {
 	props:       [dynamic]Property,
 	brushes:     [dynamic]int,
 	patches:     [dynamic]int,
+	meshes:      [dynamic]int,
 	children:    [dynamic]int,
 	parent:      int,
 	extensions:  [dynamic]Extension,
@@ -282,6 +371,7 @@ Document :: struct {
 	cs:         xform.CoordinateSystem,
 	brushes:    [dynamic]Brush,
 	patches:    [dynamic]Patch,
+	meshes:     [dynamic]Mesh,
 	world:      Entity,
 	entities:   [dynamic]Entity,
 	materials:  [dynamic]Material,
@@ -368,6 +458,11 @@ add_entity :: proc(d: ^Document, e: Entity) -> int {
 add_patch :: proc(d: ^Document, p: Patch) -> int {
 	append(&d.patches, p)
 	return len(d.patches) - 1
+}
+
+add_mesh :: proc(d: ^Document, m: Mesh) -> int {
+	append(&d.meshes, m)
+	return len(d.meshes) - 1
 }
 
 // add_material records a material name once and returns its index.
@@ -558,6 +653,11 @@ document_bounds :: proc(d: ^Document) -> geom.Aabb {
 	for patch in d.patches {
 		for point in patch.points {
 			append(&points, point.position)
+		}
+	}
+	for mesh in d.meshes {
+		for vertex in mesh.vertices {
+			append(&points, vertex.position)
 		}
 	}
 	if len(points) == 0 {

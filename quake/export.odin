@@ -1,6 +1,7 @@
 package quake
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import "../diag"
 import "../geom"
@@ -189,13 +190,21 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush) {
 
 write_face :: proc(w: ^Writer, f: ^ir.Face, detail: bool) {
 	material := material_name(f.material)
+	// written is the plane a reader will compute, after rounding.
+	written := f.plane
 	if w.dialect == .Primitive3 {
 		n := f.plane.normal
 		fmt.sbprintf(&w.b, "( %s %s %s %s ) ", precise(n.x), precise(n.y), precise(n.z), precise(-f.plane.dist))
 	} else {
-		points := plane_output_points(f)
+		points := geom.map_points(f.winding[:], f.plane)
 		for p in points {
 			fmt.sbprintf(&w.b, "( %s ) ", geom.vec3_string(p))
+		}
+		round6 :: proc(p: geom.Vec3) -> geom.Vec3 {
+			return {math.round(p.x * 1e6) / 1e6, math.round(p.y * 1e6) / 1e6, math.round(p.z * 1e6) / 1e6}
+		}
+		if p, ok := geom.plane_from_points(round6(points[0]), round6(points[1]), round6(points[2])); ok {
+			written = p
 		}
 	}
 	switch w.dialect {
@@ -221,7 +230,9 @@ write_face :: proc(w: ^Writer, f: ^ir.Face, detail: bool) {
 			size := texture_size(w, f.material)
 			uv = ir.rescale_projection(uv, true, size[0], size[1])
 		}
-		m := to_primitive(f.plane, uv)
+		// The axes turn with the normal's yaw, which means nothing on a floor that is off
+		// level by a millionth: take them from the plane the reader will see.
+		m := to_primitive(written, uv)
 		fmt.sbprintf(&w.b, "( ( %s %s %s ) ( %s %s %s ) ) ", precise(m[0]), precise(m[1]), precise(m[2]), precise(m[3]), precise(m[4]), precise(m[5]))
 		if w.dialect == .Primitive3 {
 			fmt.sbprintf(&w.b, "\"%s\"", material)
@@ -309,37 +320,4 @@ precise :: proc(v: f64) -> string {
 	text = strings.trim_right(text, "0")
 	text = strings.trim_suffix(text, ".")
 	return text == "-0" || text == "" ? "0" : text
-}
-
-// plane_output_points picks three points that give the face its plane back. Corners of
-// the evaluated polygon are preferred, spread as wide as possible: they are usually
-// whole numbers, and wide triangles lose the least to rounding.
-plane_output_points :: proc(f: ^ir.Face) -> [3]geom.Vec3 {
-	n := len(f.winding)
-	best := 0.0
-	out: [3]geom.Vec3
-	for i in 0 ..< n {
-		for j in i + 1 ..< n {
-			for k in j + 1 ..< n {
-				a, b, c := f.winding[i], f.winding[j], f.winding[k]
-				area := geom.length(geom.cross(geom.sub(a, b), geom.sub(c, b)))
-				if area > best + 1e-6 {
-					best = area
-					out = {a, b, c}
-				}
-			}
-		}
-	}
-	if best > 1e-3 {
-		if plane, ok := geom.plane_from_points(out[0], out[1], out[2]); ok {
-			if geom.dot(plane.normal, f.plane.normal) < 0 {
-				out[0], out[2] = out[2], out[0]
-			}
-			return out
-		}
-	}
-	a, b, c := geom.plane_points(f.plane)
-	// Unit-long arms would lose the direction in the rounding.
-	ARM :: 1024
-	return {geom.add(b, geom.mul(geom.sub(a, b), ARM)), b, geom.add(b, geom.mul(geom.sub(c, b), ARM))}
 }

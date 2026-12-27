@@ -14,6 +14,7 @@ import "../bsp"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../q3bsp"
 import "../quake"
 import "../profile"
 import "../t3d"
@@ -77,6 +78,9 @@ detect_format :: proc(path: string, contents: string) -> (format: ir.Format, by_
 		if by_extension == .Source_BSP {
 			if len(contents) >= 4 && contents[:4] == "VBSP" {
 				return .Source_BSP, false
+			}
+			if q3bsp.detect(transmute([]u8)contents) != .None {
+				return .Quake3_BSP, false
 			}
 			return .Unknown, false
 		}
@@ -148,7 +152,7 @@ engine_of :: proc(f: ir.Format) -> Engine {
 		return .Source
 	case .Valve_220:
 		return .GoldSrc
-	case .Quake3_MAP:
+	case .Quake3_MAP, .Quake3_BSP:
 		return .IdTech3
 	case .Doom3_MAP:
 		return .IdTech4
@@ -165,7 +169,7 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 	#partial switch f {
 	case .Unreal_T3D, .UE3_Package:
 		return xform.unreal_3()
-	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+	case .Quake3_MAP, .Valve_220, .Doom3_MAP, .Quake3_BSP:
 		return quake.frame_of(f)
 	}
 	return xform.source_1()
@@ -192,6 +196,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return ue3.import_document(data, source_path)
 	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
 		return quake.import_document(contents, source_path, format)
+	case .Quake3_BSP:
+		return q3bsp.import_document(data, source_path)
 	case:
 		diag.err(&d, "convert.unsupported-source", ir.concat("no importer for format ", ir.format_name(format)), source_path)
 		doc := ir.init_document(.Unknown, xform.source_1())
@@ -338,6 +344,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = ue3.import_document(data, source_path)
 	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
 		res.doc, res.diagnostics = quake.import_document(contents, source_path, res.source_format)
+	case .Quake3_BSP:
+		res.doc, res.diagnostics = q3bsp.import_document(data, source_path)
 	case:
 		return res
 	}
@@ -365,16 +373,22 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		apply_transform(&res.doc, transform, target_cs, &res.diagnostics)
 	}
 
+	// 3a. Every family but Source and Unreal goes through Source's names.
+	source_engine, target_engine := engine_of(res.source_format), engine_of(res.target_format)
+	source_family, target_family := family_of(source_engine), family_of(target_engine)
+	crossing := source_engine != target_engine
+	if crossing && source_family != nil {
+		to_source(&res.doc, source_family, source_engine, &res.diagnostics)
+	}
+
 	// 3. Entity mapping through the profile. With no explicit profile, pick the
 	// direction that matches the engines so cross-engine conversions map by
 	// default.
 	profile_name := opts.profile_name
 	if profile_name == "" {
-		source_engine := engine_of(res.source_format)
-		target_engine := engine_of(res.target_format)
-		if source_engine == .Unreal && target_engine == .Source {
+		if source_engine == .Unreal && target_engine != .Unreal {
 			profile_name = "unreal3-to-source1"
-		} else if source_engine == .Source && target_engine == .Unreal {
+		} else if source_engine != .Unreal && target_engine == .Unreal {
 			profile_name = "source1-to-unreal3"
 		}
 	}
@@ -382,10 +396,16 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if !found {
 		diag.warn(&res.diagnostics, "convert.unknown-profile", ir.concat("unknown profile '", profile_name, "'; no entity mapping applied"), source_path)
 	}
-	if engine_of(res.source_format) != engine_of(res.target_format) {
+	if crossing && (source_engine == .Unreal || target_engine == .Unreal) {
 		map_entities(&res.doc, prof, &res.diagnostics)
-		map_entity_properties(&res.doc, prof, res.target_format, &res.diagnostics)
+		// Unreal's properties become Source's; a further family starts from those.
+		properties_for := source_engine == .Unreal ? ir.Format.Source_VMF : res.target_format
+		map_entity_properties(&res.doc, prof, properties_for, &res.diagnostics)
 	}
+	if crossing && target_family != nil {
+		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
+	}
+	fit_target(&res)
 
 	// 3b. Source model paths. UE3 mesh references carry "<package>/<mesh>"; the
 	// matching .mdl comes from studiomdl on the QC/SMD pair that `extract`
@@ -410,7 +430,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	// 3c. What a compilable Source map needs and a foreign level does not have. A
 	// Source map converted to VMF is already sealed, has its own sky, spawns and
 	// prop keys, and must come out as authored.
-	if res.target_format == .Source_VMF && engine_of(res.source_format) != .Source {
+	if res.target_format == .Source_VMF && crossing {
 		// vbsp resolves skybox materials from worldspawn's skyname; UE3 maps
 		// carry no such key, so pick a sky that ships with the destination.
 		has_sky := false
@@ -422,9 +442,12 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		if !has_sky {
 			append(&res.doc.world.props, ir.Property{key = "skyname", value = "sky_cs15_daylight01_hdr", raw = "sky_cs15_daylight01_hdr"})
 		}
-		seal_world(&res.doc, 1024)
-		drop_outside_world(&res.doc, &res.diagnostics)
-		assign_team_spawns(&res.doc, &res.diagnostics)
+		// The other families compile their maps closed, as Source does.
+		if source_engine == .Unreal {
+			seal_world(&res.doc, 1024)
+			drop_outside_world(&res.doc, &res.diagnostics)
+		}
+		assign_team_spawns(&res.doc, &res.diagnostics, source_engine == .Unreal ? SPAWN_LIFT : 0)
 		make_props_solid(&res.doc)
 	}
 
@@ -452,6 +475,43 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	summary_note(&res.doc, res.source_format, res.target_format, &res.diagnostics)
 	res.ok = !diag.has_errors(&res.diagnostics)
 	return res
+}
+
+// fit_target expresses curves, meshes, detail and texture units the way the target
+// format can hold them, and reports what it cannot.
+fit_target :: proc(res: ^Result) {
+	doc, dg := &res.doc, &res.diagnostics
+	#partial switch res.target_format {
+	case .Source_VMF:
+		patches_to_displacements(doc, dg)
+		if n := details_to_entity(doc); n > 0 {
+			diag.info(dg, "convert.detail-brushes", fmt.aprintf("%d detail brush(es) gathered in one func_detail", n))
+		}
+		texel_projections(doc, dg)
+	case .Unreal_T3D:
+		texel_projections(doc, dg)
+		if len(doc.patches) > 0 {
+			diag.warn(dg, "convert.patches-lost", fmt.aprintf("%d curved patch(es) have no T3D spelling and were left out", len(doc.patches)))
+		}
+		grids := 0
+		for &brush in doc.brushes {
+			for &face in brush.faces {
+				grids += face.grid != nil ? 1 : 0
+			}
+		}
+		if grids > 0 {
+			diag.warn(dg, "convert.displacements-lost", fmt.aprintf("%d displacement(s) are written as their flat base", grids))
+		}
+	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
+		displacements_to_patches(doc, dg)
+	}
+	if len(doc.meshes) > 0 {
+		triangles := 0
+		for mesh in doc.meshes {
+			triangles += len(mesh.indices) / 3
+		}
+		diag.warn(dg, "convert.meshes-not-written", fmt.aprintf("%d baked mesh(es) with %d triangles are not part of a text map and were left out", len(doc.meshes), triangles))
+	}
 }
 
 transform_note :: proc(from, to: xform.CoordinateSystem, t: xform.Transform) -> string {
@@ -499,6 +559,25 @@ apply_transform :: proc(doc: ^ir.Document, t: xform.Transform, target: xform.Coo
 			if len(face.winding) >= 3 {
 				face.winding = xform.apply_winding(t, face.winding[:])
 			}
+			if g := face.grid; g != nil {
+				for &p in g.points {
+					p = xform.apply_point(t, p)
+				}
+				for &p in g.base {
+					p = xform.apply_point(t, p)
+				}
+				if t.mirrored {
+					// Rows become columns, which turns the front around.
+					n := ir.grid_side(g)
+					g.base[1], g.base[3] = g.base[3], g.base[1]
+					for i in 0 ..< n {
+						for j in 0 ..< i {
+							g.points[i * n + j], g.points[j * n + i] = g.points[j * n + i], g.points[i * n + j]
+							g.alphas[i * n + j], g.alphas[j * n + i] = g.alphas[j * n + i], g.alphas[i * n + j]
+						}
+					}
+				}
+			}
 		}
 	}
 	for &patch in doc.patches {
@@ -512,6 +591,17 @@ apply_transform :: proc(doc: ^ir.Document, t: xform.Transform, target: xform.Coo
 				for i in 0 ..< patch.width / 2 {
 					row[i], row[patch.width - 1 - i] = row[patch.width - 1 - i], row[i]
 				}
+			}
+		}
+	}
+	for &mesh in doc.meshes {
+		for &vertex in mesh.vertices {
+			vertex.position = xform.apply_point(t, vertex.position)
+			vertex.normal = geom.mat3_apply(t.linear, vertex.normal)
+		}
+		if t.mirrored {
+			for i := 0; i + 2 < len(mesh.indices); i += 3 {
+				mesh.indices[i], mesh.indices[i + 2] = mesh.indices[i + 2], mesh.indices[i]
 			}
 		}
 	}
@@ -825,11 +915,17 @@ SPAWN_LIFT :: 16.0
 // info_player_counterterrorist and sends the player back to the menu without
 // one; deathmatch uses both sets. Spawns alternate T / CT, and the first one is
 // also kept as info_player_start for spectators and the server's own checks.
-assign_team_spawns :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+assign_team_spawns :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics, lift := SPAWN_LIFT) {
 	count := 0
 	first := -1
+	for entity in doc.entities {
+		// A map with team spawns of its own keeps them.
+		if entity.class_name == "info_player_terrorist" || entity.class_name == "info_player_counterterrorist" {
+			return
+		}
+	}
 	for &entity, i in doc.entities {
-		if entity.class_name != "info_player_start" {
+		if entity.class_name != "info_player_start" && entity.class_name != "info_player_deathmatch" {
 			continue
 		}
 		if first < 0 {
@@ -847,7 +943,7 @@ assign_team_spawns :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	// of 164 to 45 (32 units gave 44, so the rest are not a height problem).
 	for &entity in doc.entities {
 		if entity.class_name == "info_player_terrorist" || entity.class_name == "info_player_counterterrorist" {
-			entity.origin.z += SPAWN_LIFT
+			entity.origin.z += lift
 		}
 	}
 	start := doc.entities[first]
