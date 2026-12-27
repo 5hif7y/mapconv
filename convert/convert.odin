@@ -23,6 +23,7 @@ import "../profile"
 import "../t3d"
 import "../ue3"
 import "../vmf"
+import "../xray"
 import "../xform"
 
 Options :: struct {
@@ -111,6 +112,9 @@ detect_format :: proc(path: string, contents: string) -> (format: ir.Format, by_
 		}
 		return by_extension, false
 	}
+	if xray.detect(transmute([]u8)contents) {
+		return .XRay_Level, true
+	}
 	lower := strings.to_lower(head)
 	// Content sniffing only runs when the extension says nothing.
 	if has_package_tag(contents) {
@@ -158,6 +162,7 @@ Engine :: enum {
 	GoldSrc,
 	IdTech3,
 	IdTech4,
+	XRay,
 }
 
 engine_of :: proc(f: ir.Format) -> Engine {
@@ -172,6 +177,8 @@ engine_of :: proc(f: ir.Format) -> Engine {
 		return .IdTech4
 	case .Unreal_T3D, .UE3_Package:
 		return .Unreal
+	case .XRay_Level:
+		return .XRay
 	case .Unknown:
 		return .Unknown
 	}
@@ -191,6 +198,8 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 		return quake.frame_of(.Quake3_MAP)
 	case .Doom3_PROC:
 		return quake.frame_of(.Doom3_MAP)
+	case .XRay_Level:
+		return xform.x_ray()
 	}
 	return xform.source_1()
 }
@@ -224,6 +233,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return cod1bsp.import_document(data, source_path)
 	case .Doom3_PROC:
 		return d4proc.import_document(data, source_path)
+	case .XRay_Level:
+		return xray.import_document(data, source_path)
 	case:
 		diag.err(&d, "convert.unsupported-source", ir.concat("no importer for format ", ir.format_name(format)), source_path)
 		doc := ir.init_document(.Unknown, xform.source_1())
@@ -378,6 +389,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = cod1bsp.import_document(data, source_path)
 	case .Doom3_PROC:
 		res.doc, res.diagnostics = d4proc.import_document(data, source_path)
+	case .XRay_Level:
+		res.doc, res.diagnostics = xray.import_document(data, source_path)
 	case:
 		return res
 	}
@@ -496,11 +509,13 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		if !has_sky {
 			append(&res.doc.world.props, ir.Property{key = "skyname", value = "sky_cs15_daylight01_hdr", raw = "sky_cs15_daylight01_hdr"})
 		}
-		// The other families compile their maps closed, as Source does.
-		if source_engine == .Unreal {
+		// The other families compile their maps closed, as Source does, but some levels
+		// have no solids at all.
+		if source_engine == .Unreal || len(res.doc.brushes) == 0 {
 			seal_world(&res.doc, 1024)
 			drop_outside_world(&res.doc, &res.diagnostics)
 		}
+		bring_logic_inside(&res.doc, &res.diagnostics)
 		assign_team_spawns(&res.doc, &res.diagnostics, source_engine == .Unreal ? SPAWN_LIFT : 0)
 		make_props_solid(&res.doc)
 	}
@@ -531,6 +546,32 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	return res
 }
 
+// bring_logic_inside moves entities whose place means nothing next to a spawn point. Other
+// engines let mappers leave them outside the map, and vbsp takes any of those for a leak.
+bring_logic_inside :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	inside: geom.Vec3
+	found := false
+	for e in doc.entities {
+		if strings.has_prefix(e.class_name, "info_player_") {
+			inside, found = geom.add(e.origin, geom.VEC3_Z), true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	moved := 0
+	for &e in doc.entities {
+		if (strings.has_prefix(e.class_name, "logic_") || strings.has_prefix(e.class_name, "math_") || e.class_name == "multisource") && len(e.brushes) == 0 {
+			e.origin = inside
+			moved += 1
+		}
+	}
+	if moved > 0 {
+		diag.info(dg, "convert.logic-moved", fmt.aprintf("%d logic entit(ies), whose place means nothing, were put next to a spawn point so that none lies outside the map", moved))
+	}
+}
+
 SOURCE_MAX_BRUSHES :: 8192
 
 // SOURCE_HALF is where Source's world ends on each axis, less some room for the compiler.
@@ -559,10 +600,18 @@ center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 			grow(&low, &high, p.position)
 		}
 	}
-	for &mesh in doc.meshes {
+	models := ir.instanced(doc)
+	defer delete(models)
+	for &mesh, i in doc.meshes {
+		if models[i] {
+			continue
+		}
 		for v in mesh.vertices {
 			grow(&low, &high, v.position)
 		}
+	}
+	for instance in doc.instances {
+		grow(&low, &high, instance.origin)
 	}
 	by: [3]f64
 	for axis in 0 ..< 3 {
@@ -580,6 +629,9 @@ center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 		return
 	}
 	ir.move_solids(doc, &doc.world, shift)
+	for &instance in doc.instances {
+		instance.origin = geom.add(instance.origin, shift)
+	}
 	for &e in doc.entities {
 		ir.move_solids(doc, &e, shift)
 		_, placed := ir.find_property(e.props[:], "origin")
@@ -599,6 +651,9 @@ fit_target :: proc(res: ^Result) {
 		patches_to_displacements(doc, dg)
 		if n := details_to_entity(doc); n > 0 {
 			diag.info(dg, "convert.detail-brushes", fmt.aprintf("%d detail brush(es) gathered in one func_detail", n))
+		}
+		if source := engine_of(res.source_format); source != .Source && source != .Unreal {
+			plain_tool_projections(doc)
 		}
 		texel_projections(doc, dg)
 		if len(doc.brushes) > SOURCE_MAX_BRUSHES {
@@ -724,6 +779,19 @@ apply_transform :: proc(doc: ^ir.Document, t: xform.Transform, target: xform.Coo
 			for i := 0; i + 2 < len(mesh.indices); i += 3 {
 				mesh.indices[i], mesh.indices[i + 2] = mesh.indices[i + 2], mesh.indices[i]
 			}
+		}
+	}
+	if inverse, ok := geom.mat3_inverse(t.linear); ok {
+		for &instance in doc.instances {
+			// The mesh is already in the new frame, so the turn happens there.
+			rows := instance.rows
+			at :: proc(rows: [3]geom.Vec3, v: geom.Vec3) -> geom.Vec3 {
+				return geom.add(geom.add(geom.mul(rows[0], v.x), geom.mul(rows[1], v.y)), geom.mul(rows[2], v.z))
+			}
+			for axis, i in ([3]geom.Vec3{geom.VEC3_X, geom.VEC3_Y, geom.VEC3_Z}) {
+				instance.rows[i] = geom.mat3_apply(t.linear, at(rows, geom.mat3_apply(inverse, axis)))
+			}
+			instance.origin = xform.apply_point(t, instance.origin)
 		}
 	}
 	// Positions follow the frame change. Angles and rotators are engine semantics,

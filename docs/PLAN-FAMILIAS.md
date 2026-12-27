@@ -21,9 +21,9 @@ The state of each row is kept up to date here.
 | IBSP 59 (CoD1) | compiled, complete | triangle soups | control points kept, without texture | xmodel by entity | text | **reads** |
 | Doom 3 `.map` | authored (`brushDef3`) | from the brushes | `patchDef2`, `patchDef3` | entity `model` key | text | **reads and writes** |
 | Doom 3 BFG `.bproc` | none | triangles per area | tessellated | entity `model` key | none | **reads** |
-| X-Ray `level`, `level.geom` | **none** | triangle meshes, instanced trees | none | visuals, spawn objects | none | planned |
-| X-Ray `level.cform` | **none** | collision triangles | none | none | none | planned |
-| X-Ray `level.spawn` | shapes | none | none | visual names | binary packets | planned |
+| X-Ray `level`, `level.geom` | **none** | triangle meshes, instanced trees | none | visuals, spawn objects | none | **reads** |
+| X-Ray `level.cform` | **none** | collision triangles | none | none | none | **reads** |
+| X-Ray `level.spawn` | shapes | none | none | visual names | binary packets | **reads** class, name and place |
 | CoD4 / Black Ops zones (`.ff`) | hull vertices or planes | triangle surfaces | tessellated | static model list | text | planned |
 
 ## What the IR carries

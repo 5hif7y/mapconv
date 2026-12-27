@@ -19,6 +19,8 @@ family_of :: proc(e: Engine) -> ^profile.Family {
 		return &profile.FAMILY_GOLDSRC
 	case .IdTech4:
 		return &profile.FAMILY_ID_TECH_4
+	case .XRay:
+		return &profile.FAMILY_X_RAY
 	}
 	return nil
 }
@@ -53,6 +55,9 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	if engine == .IdTech4 {
 		id_tech_4_to_source(doc, dg)
 	}
+	if engine == .XRay {
+		xray_to_source(doc, dg)
+	}
 	tally: Tally
 	kept := make([dynamic]ir.Entity, 0, len(doc.entities))
 	if engine == .GoldSrc {
@@ -65,7 +70,9 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 		} else if engine == .GoldSrc && strings.equal_fold(entity.class_name, "func_monsterclip") {
 			retexture(doc, &entity, "TOOLS/TOOLSNPCCLIP")
 		}
-		if strings.equal_fold(entity.class_name, "light") || (engine == .GoldSrc && strings.has_prefix(entity.class_name, "light_")) || strings.equal_fold(entity.class_name, "lightJunior") || strings.equal_fold(entity.class_name, "dlight") {
+		if engine == .XRay {
+			// Its lights are ready.
+		} else if strings.equal_fold(entity.class_name, "light") || (engine == .GoldSrc && strings.has_prefix(entity.class_name, "light_")) || strings.equal_fold(entity.class_name, "lightJunior") || strings.equal_fold(entity.class_name, "dlight") {
 			light_to_source(&entity, engine, places)
 		}
 		if rename(doc, f, &entity, true, &tally) {
@@ -336,9 +343,6 @@ sun_to_source :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	}
 	sun := color(props, "suncolor", {1, 1, 1})
 	sky := color(props, "sundiffusecolor", sun)
-	light :: proc(c: geom.Vec3, strength: f64) -> string {
-		return fmt.aprintf("%d %d %d %d", clamp_byte(c.x * 255), clamp_byte(c.y * 255), clamp_byte(c.z * 255), int(math.round(strength * 255)))
-	}
 	e := ir.make_entity("", "light_environment")
 	// Anywhere inside the map: the spawn points are.
 	for other in doc.entities {
@@ -351,10 +355,15 @@ sun_to_source :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	e.angles = {0, math.mod(angles.y + 180, 360), 0}
 	set_text(&e, "angles", geom.vec3_string(e.angles))
 	set_text(&e, "pitch", geom.f64_string(angles.x))
-	set_text(&e, "_light", light(sun, strength * (1 - diffuse)))
-	set_text(&e, "_ambient", light(sky, ambient + strength * diffuse))
+	set_text(&e, "_light", light_text(sun, strength * (1 - diffuse) * 255))
+	set_text(&e, "_ambient", light_text(sky, (ambient + strength * diffuse) * 255))
 	ir.add_entity(doc, e)
 	diag.info(dg, "convert.sun", "the sun of the world became light_environment; its brightness is an estimate")
+}
+
+// light_text is Source's "red green blue brightness" of a colour from 0 to 1.
+light_text :: proc(c: geom.Vec3, brightness: f64) -> string {
+	return fmt.aprintf("%d %d %d %d", clamp_byte(c.x * 255), clamp_byte(c.y * 255), clamp_byte(c.z * 255), int(math.round(brightness)))
 }
 
 light_to_source :: proc(e: ^ir.Entity, engine: Engine, places: map[string]geom.Vec3) {
@@ -529,10 +538,30 @@ texel_projections :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 				guessed[face.material] = true
 			}
 			face.uv = ir.rescale_projection(face.uv, false, size[0], size[1])
+			// Whole repeats change nothing, and Source counts each offset as another
+			// projection. A hundredth of a texel is finer than any of them.
+			wrap :: proc(offset: f64, size: int) -> f64 {
+				rounded := math.round(offset * 100) / 100
+				return rounded - math.floor(rounded / f64(size)) * f64(size)
+			}
+			face.uv.u_offset = wrap(face.uv.u_offset, size[0])
+			face.uv.v_offset = wrap(face.uv.v_offset, size[1])
 		}
 	}
 	if len(guessed) > 0 {
 		diag.warn(dg, "convert.texture-size-unknown", fmt.aprintf("the size of %d texture(s) is unknown; their mapping assumes %d x %d texels", len(guessed), NOMINAL, NOMINAL))
+	}
+}
+
+// plain_tool_projections gives compiler textures one projection per axis. Nobody sees
+// them, and every different one takes a place in a table that Source limits.
+plain_tool_projections :: proc(doc: ^ir.Document) {
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			if face.grid == nil && strings.has_prefix(face.material, "TOOLS/") {
+				face.uv = quake.classic_projection(face.plane.normal, {0, 0}, 0, {1, 1})
+			}
+		}
 	}
 }
 

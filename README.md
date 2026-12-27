@@ -80,6 +80,7 @@ brushes, missing materials) without writing anything.
 | id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [idtech3-bsp.md](docs/formats/idtech3-bsp.md) |
 | GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [goldsrc-bsp.md](docs/formats/goldsrc-bsp.md) |
 | Call of Duty BSP (IBSP 59) | yes | no | [cod1-bsp.md](docs/formats/cod1-bsp.md) |
+| S.T.A.L.K.E.R. level (Shadow of Chernobyl) | yes | no | meshes, trees, collision, objects; [xray-level.md](docs/formats/xray-level.md) |
 | Doom 3 BFG `.bproc` | yes | no | drawn triangles; [idtech4.md](docs/formats/idtech4.md) |
 | Source 2, other engines | no | no | separate research |
 

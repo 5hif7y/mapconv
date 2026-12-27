@@ -38,6 +38,8 @@ Format :: enum {
 	CoD1_BSP,
 	// Compiled drawing of a Doom 3 BFG map. Import only.
 	Doom3_PROC,
+	// Compiled S.T.A.L.K.E.R. level: a directory of files, named by its "level". Import only.
+	XRay_Level,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -66,6 +68,8 @@ format_name :: proc(f: Format) -> string {
 		return "cod1-bsp"
 	case .Doom3_PROC:
 		return "idtech4-proc"
+	case .XRay_Level:
+		return "xray-level"
 	}
 	return "unknown"
 }
@@ -362,6 +366,14 @@ Mesh :: struct {
 	props:    [dynamic]Property,
 }
 
+// Instance places a copy of a mesh: a hundred equal trees are one mesh and a hundred of
+// these. The rows say where x, y and z of the mesh go, size included.
+Instance :: struct {
+	mesh:   int,
+	rows:   [3]geom.Vec3,
+	origin: geom.Vec3,
+}
+
 Entity :: struct {
 	id:          string,
 	class_name:  string,
@@ -384,6 +396,8 @@ Document :: struct {
 	brushes:    [dynamic]Brush,
 	patches:    [dynamic]Patch,
 	meshes:     [dynamic]Mesh,
+	// instances belong to the world. A mesh they use is a model, not part of the level.
+	instances:  [dynamic]Instance,
 	world:      Entity,
 	entities:   [dynamic]Entity,
 	materials:  [dynamic]Material,
@@ -485,6 +499,15 @@ add_material :: proc(d: ^Document, known: ^map[string]int, name: string) -> int 
 	append(&d.materials, Material{name = name})
 	known[name] = len(d.materials) - 1
 	return len(d.materials) - 1
+}
+
+// instanced marks the meshes that are placed by instances.
+instanced :: proc(d: ^Document) -> []bool {
+	out := make([]bool, len(d.meshes))
+	for i in d.instances {
+		out[i.mesh] = true
+	}
+	return out
 }
 
 // move_solids shifts everything an entity owns, textures included. Compiled maps store

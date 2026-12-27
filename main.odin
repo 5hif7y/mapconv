@@ -64,6 +64,7 @@ Supported formats:
   bsp   compiled map (import only): Source 1, id Tech 3 (Quake 3, RTCW, ET, Jedi
         Academy, FAKK2), GoldSrc, Call of Duty; the signature decides
   bproc Doom 3 BFG compiled drawing (import only)
+  level S.T.A.L.K.E.R. level, with its .geom, .cform and .spawn (import only)
   t3d   Unreal Engine 3 T3D text interchange
   ccmap Unreal Engine 3 cooked package (import only)
   map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)

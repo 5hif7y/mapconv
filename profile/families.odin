@@ -336,6 +336,29 @@ FAMILY_ID_TECH_4 := Family {
 	sky_words = {"/skies/"},
 }
 
+// X-Ray objects are described by scripts and configuration files. Only what a class name
+// says by itself is mapped.
+X_RAY_CLASSES := []Mapping {
+	{"light", "light", ""},
+	{"light_environment", "light_environment", ""},
+	{"actor", "info_player_start", "where the player begins"},
+	{"stalker", "info_target", "a character"},
+	{"physic_object", "prop_physics", "the model asset is not converted"},
+	{"physic_destroyable_object", "prop_physics", "the model asset is not converted"},
+	{"breakable_object", "prop_physics", "the model asset is not converted"},
+	{"lights_hanging_lamp", "prop_dynamic", "neither its model nor its light are converted"},
+	{"level_changer", "info_target", "a passage to another level"},
+	{"space_restrictor", "info_target", "a volume whose shape is not read"},
+	{"graph_point", "info_node", ""},
+}
+
+FAMILY_X_RAY := Family {
+	name      = "xray",
+	classes   = X_RAY_CLASSES,
+	tool_dirs = {""},
+	sky_words = {"sky/sky"},
+}
+
 // family_class looks a class up in one direction. `found` with an empty target means the
 // entity itself disappears and what it owns goes to the world. Only classes that keep
 // both name and meaning in GoldSrc and Source are listed when they change something.

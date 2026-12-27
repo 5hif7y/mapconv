@@ -50,10 +50,15 @@ meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagn
 		return {f32(v.y), f32(-v.x), f32(v.z)}
 	}
 	// Drawn triangles first, so that collision finds pieces to join.
-	collision_only := 0
+	collision_only, hidden := 0, 0
 	flat, undrawn, blended := 0, 0, 0
+	models := ir.instanced(doc)
+	defer delete(models)
 	for pass in 0 ..< 2 {
-		for &mesh in doc.meshes {
+		for &mesh, mesh_number in doc.meshes {
+			if models[mesh_number] {
+				continue
+			}
 			if pass == 0 && mesh.role == .Collision || pass == 1 && mesh.role == .Drawn {
 				continue
 			}
@@ -96,13 +101,21 @@ meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagn
 	}
 
 	stem := strings.to_lower(filepath.stem(source_path))
+	if stem == "level" {
+		// Every X-Ray level has that name; its directory tells them apart.
+		stem = strings.to_lower(filepath.base(filepath.dir(source_path)))
+	}
 	files := make([dynamic]Model_File)
 	props, triangles, solids, failed := 0, 0, 0, 0
 	for &piece, number in pieces {
 		if len(piece.drawn) == 0 {
-			// A model needs something to draw.
-			collision_only += len(piece.collision)
-			continue
+			// A model needs something to draw: a speck, nowhere near visible.
+			speck := studio.Triangle{material = "nodraw"}
+			for &v, i in speck.vertices {
+				v = {{i == 1 ? 0.01 : 0, i == 2 ? 0.01 : 0, 0}, {0, 0, 1}, {}}
+			}
+			append(&piece.drawn, speck)
+			hidden += 1
 		}
 		name := fmt.aprintf("mapconv/%s/mesh_%d", stem, number)
 		compiled, err := studio.compile({
@@ -142,12 +155,19 @@ meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagn
 		props += 1
 		triangles += len(piece.drawn)
 	}
+	copies, shapes := instances_to_props(doc, stem, &files, &failed)
+	if copies > 0 {
+		diag.info(dg, "convert.instances-to-props", fmt.aprintf("%d placed copies became props of %d models; their sizes are rounded to a sixteenth", copies, shapes))
+	}
+	if hidden > 0 {
+		diag.info(dg, "convert.collision-props", fmt.aprintf("%d prop(s) only collide: nothing is drawn near them", hidden))
+	}
 	diag.info(dg, "convert.meshes-to-models", fmt.aprintf("%d triangles of %d baked mesh(es) became %d static prop(s) with %d collision pieces", triangles, len(doc.meshes), props, solids))
 	if blended > 0 {
 		diag.warn(dg, "convert.mesh-blend-lost", fmt.aprintf("%d triangle(s) fade with their vertex alpha; a model draws them whole", blended))
 	}
 	if collision_only > 0 {
-		diag.warn(dg, "convert.mesh-collision-lost", fmt.aprintf("%d collision triangle(s) have nothing drawn near them to ride on and were left out", collision_only))
+		diag.warn(dg, "convert.mesh-collision-lost", fmt.aprintf("%d collision triangle(s) did not fit in a model and were left out", collision_only))
 	}
 	if undrawn + flat > 0 {
 		diag.info(dg, "convert.mesh-triangles-dropped", fmt.aprintf("%d triangle(s) with a compiler or sky texture and %d without area were left out", undrawn, flat))
@@ -156,9 +176,87 @@ meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagn
 		diag.warn(dg, "convert.mesh-model-failed", fmt.aprintf("%d triangle(s) did not fit in a model", failed))
 	}
 	clear(&doc.meshes)
+	clear(&doc.instances)
 	clear(&doc.world.meshes)
 	for &e in doc.entities {
 		clear(&e.meshes)
 	}
 	return files[:]
+}
+
+// SIZE_STEPS: a prop has no size of its own, so each size of a shape is another model.
+SIZE_STEPS :: 16.0
+
+// instances_to_props writes one model per shape and size, and a prop per copy.
+instances_to_props :: proc(doc: ^ir.Document, stem: string, files: ^[dynamic]Model_File, failed: ^int) -> (copies, shapes: int) {
+	Key :: struct {
+		mesh: int,
+		size: [3]int,
+	}
+	names: map[Key]string
+	defer delete(names)
+	for instance in doc.instances {
+		rows := instance.rows
+		size: [3]f64
+		steps: [3]int
+		for &row, i in rows {
+			length := geom.length(row)
+			steps[i] = max(int(math.round(length * SIZE_STEPS)), 1)
+			size[i] = f64(steps[i]) / SIZE_STEPS
+			row = length > 0 ? geom.div(row, length) : row
+		}
+		key := Key{instance.mesh, steps}
+		name, seen := names[key]
+		if !seen {
+			mesh := &doc.meshes[instance.mesh]
+			triangles := make([dynamic]studio.Triangle, 0, len(mesh.indices) / 3)
+			defer delete(triangles)
+			for section in mesh.sections {
+				for k := section.first_index; k + 2 < section.first_index + section.index_count; k += 3 {
+					t := studio.Triangle{material = section.material}
+					for &v, i in t.vertices {
+						c := mesh.vertices[mesh.indices[k + i]]
+						p := geom.Vec3{c.position.x * size.x, c.position.y * size.y, c.position.z * size.z}
+						n, _ := geom.normalize({c.normal.x / size.x, c.normal.y / size.y, c.normal.z / size.z})
+						// The same quarter turn as every other model.
+						v = {{f32(p.y), f32(-p.x), f32(p.z)}, {f32(n.y), f32(-n.x), f32(n.z)}, {f32(c.st.x), f32(1 - c.st.y)}}
+					}
+					append(&triangles, t)
+				}
+			}
+			name = fmt.aprintf("mapconv/%s/shape_%d", stem, len(names))
+			compiled, err := studio.compile({
+				name        = strings.concatenate({name, ".mdl"}),
+				body        = fmt.aprintf("shape_%d.smd", len(names)),
+				cdmaterials = "mapconv",
+				surfaceprop = "default",
+				triangles   = triangles[:],
+			})
+			if err != .None {
+				failed^ += len(triangles)
+				name = ""
+			} else {
+				append(files, Model_File{strings.concatenate({name, ".mdl"}), compiled.mdl})
+				append(files, Model_File{strings.concatenate({name, ".vvd"}), compiled.vvd})
+				for kind, i in studio.VTX_KINDS {
+					append(files, Model_File{strings.concatenate({name, ".", kind, ".vtx"}), compiled.vtx[i]})
+				}
+				shapes += 1
+			}
+			names[key] = name
+		}
+		if name == "" {
+			continue
+		}
+		prop := ir.make_entity("", "prop_static")
+		prop.origin = instance.origin
+		prop.angles = rows_to_angles(rows)
+		set_text(&prop, "angles", geom.vec3_string(prop.angles))
+		model := strings.concatenate({"models/", name, ".mdl"})
+		ir.push_property(&prop.props, "model", model, model)
+		ir.push_property(&prop.props, "solid", "0", "0")
+		ir.add_entity(doc, prop)
+		copies += 1
+	}
+	return
 }

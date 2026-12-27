@@ -24,6 +24,7 @@ import "d4proc"
 import "hlbsp"
 import "q3bsp"
 import "ue3"
+import "xray"
 
 // Schema is the version of the document. A reader that does not know it must refuse the
 // file rather than compare numbers whose meaning changed.
@@ -211,6 +212,18 @@ measure_one :: proc(path: string) -> Measure {
 		return measure
 	}
 
+	if xray.is_level_file(filepath.base(path)) {
+		measure.format = strings.clone(filepath.base(path))
+		read, records, reason := xray.audit(filepath.base(path), data)
+		measure.interpreted = i64(read)
+		measure.uninterpreted = measure.bytes - i64(read)
+		measure.objects = i64(records)
+		if reason != "" {
+			fmt.eprintfln("audit: %s: %s", path, reason)
+		}
+		return measure
+	}
+
 	if strings.equal_fold(filepath.ext(path), ".bproc") {
 		measure.format = strings.clone("bproc")
 		arena: virtual.Arena
@@ -295,6 +308,10 @@ walk_corpus :: proc(dir: string, out: ^[dynamic]Measure) {
 			continue
 		}
 		extension := filepath.ext(path)
+		if xray.is_level_file(entry.name) {
+			append(out, measure_one(path))
+			continue
+		}
 		switch extension {
 		case ".bsp", ".BSP", ".map", ".bproc", ".ccmap", ".ccpk", ".u":
 			append(out, measure_one(path))

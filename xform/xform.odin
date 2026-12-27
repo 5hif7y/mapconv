@@ -67,6 +67,19 @@ id_tech_4 :: proc() -> CoordinateSystem {
 	return quake_frame("idtech4", "id Tech 4: 1 unit = 1 inch, Z up, right-handed")
 }
 
+// X-Ray (S.T.A.L.K.E.R.): metres, left-handed, +X east, +Y up, +Z north. Measured on its
+// first level: a standing character fits in 1.8 units.
+x_ray :: proc() -> CoordinateSystem {
+	return {
+		name = "xray",
+		handedness = .Left,
+		units_per_meter = 1,
+		to_canonical = {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+		up_axis = 1,
+		notes = "X-Ray: 1 unit = 1 metre, Y up, left-handed",
+	}
+}
+
 // Unreal Engine 3: 1 unit == 2 centimeters (Epic's UE3 convention; 1 cm is
 // UE4's), left-handed, +Z up, +X forward and +Y to the right. Expressed in the
 // right-handed canonical frame that Y axis is mirrored, hence diag(1, -1, 1).

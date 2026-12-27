@@ -37,10 +37,10 @@ test_meshes_become_props_with_collision :: proc(t: ^testing.T) {
 	append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Collision, -5000)))
 	d := diag.init()
 	files := meshes_to_models(&doc, "maps/Field.bsp", &d)
-	testing.expect_value(t, len(doc.entities), 2)
+	testing.expect_value(t, len(doc.entities), 3)
 	testing.expect_value(t, len(doc.meshes), 0)
-	// Six files for the solid one, five for the other.
-	testing.expect_value(t, len(files), 11)
+	// Six files for the ones that collide, five for the other.
+	testing.expect_value(t, len(files), 17)
 	testing.expect_value(t, files[0].path, "mapconv/field/mesh_0.mdl")
 	solid, _ := ir.property_string(doc.entities[0].props[:], "solid")
 	loose, _ := ir.property_string(doc.entities[1].props[:], "solid")
@@ -48,7 +48,7 @@ test_meshes_become_props_with_collision :: proc(t: ^testing.T) {
 	testing.expect_value(t, loose, "0")
 	// The origin is in front of the surface, so inside the world.
 	testing.expect_value(t, doc.entities[0].origin.z, 9)
-	testing.expect(t, has(&d, "convert.mesh-collision-lost"), "the far collision has nothing to ride on")
+	testing.expect(t, has(&d, "convert.collision-props"), "the far collision has nothing drawn near it")
 	model, _ := ir.property_string(doc.entities[0].props[:], "model")
 	testing.expect(t, strings.has_prefix(model, "models/mapconv/field/"))
 }
@@ -110,4 +110,27 @@ test_curves_over_the_limit_become_triangles :: proc(t: ^testing.T) {
 	testing.expect_value(t, mesh.vertices[0].normal, geom.Vec3{0, 0, 1})
 	a, b, c := mesh.vertices[mesh.indices[0]].position, mesh.vertices[mesh.indices[1]].position, mesh.vertices[mesh.indices[2]].position
 	testing.expect(t, geom.cross(geom.sub(b, a), geom.sub(c, a)).z > 0)
+}
+
+@(test)
+test_copies_of_one_size_share_a_model :: proc(t: ^testing.T) {
+	doc := ir.init_document(.XRay_Level, xform.x_ray())
+	tree := ir.add_mesh(&doc, triangle(.Drawn, 0))
+	for size, i in ([]f64{1, 1.01, 2}) {
+		append(&doc.instances, ir.Instance{tree, {{size, 0, 0}, {0, size, 0}, {0, 0, size}}, {f64(i) * 10, 1, 5}})
+	}
+	transform, _ := xform.transform_between(doc.cs, xform.source_1())
+	d := diag.init()
+	apply_transform(&doc, transform, xform.source_1(), &d)
+	// Metres, height second, become inches, height third.
+	testing.expect(t, geom.approx_equal(doc.instances[1].origin, {10 / 0.0254, 5 / 0.0254, 1 / 0.0254}, 1e-6))
+	testing.expect(t, geom.approx_equal(doc.instances[2].rows[2], {0, 0, 2}, 1e-9))
+	files := meshes_to_models(&doc, "l01/level", &d)
+	testing.expect_value(t, len(doc.entities), 3)
+	testing.expect_value(t, len(files), 10)
+	a, _ := ir.property_string(doc.entities[0].props[:], "model")
+	b, _ := ir.property_string(doc.entities[1].props[:], "model")
+	c, _ := ir.property_string(doc.entities[2].props[:], "model")
+	testing.expect(t, a == b && a != c)
+	testing.expect_value(t, a, "models/mapconv/l01/shape_0.mdl")
 }
