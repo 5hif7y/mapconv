@@ -82,7 +82,12 @@ DEFAULT_UNREAL_TO_SOURCE :: []Mapping {
 	{"SKYLIGHT", "light_environment", "environment light"},
 	{"STATICMESHACTOR", "prop_static", "static mesh reference is not converted"},
 	{"KActor", "prop_physics", "physics prop"},
-	{"INTERPACTOR", "func_door", "movement behaviour is not converted"},
+	// An InterpActor is a moving static mesh, and the converter gives it the mesh's
+	// .mdl. func_door takes a brush model ("*N"), so a door with an .mdl stops the
+	// engine at load ("func_door: UTIL_SetModel: not precached", cc_City_Bau,
+	// cc_compound04_geom, cc_industrial01). Movement is not converted anyway, so it
+	// lands as what it is in the converted map: a static, solid mesh.
+	{"INTERPACTOR", "prop_static", "movement behaviour is not converted; the mesh stays where it starts"},
 	{"TRIGGER", "trigger_multiple", "trigger volume"},
 	{"BRUSH", "", "brush actors become world or entity solids"},
 }
@@ -127,7 +132,7 @@ SOURCE_TO_UNREAL_PROPERTIES :: []Property_Rule {
 UNREAL_TO_SOURCE_PROPERTIES :: []Property_Rule {
 	{"brightness", .Unreal_Light, "", "Unreal brightness re-expressed on the Source 0..2000 scale"},
 	{"lightcolor", .Unreal_Light, "", "colour mapped exactly"},
-	{"attenuationradius", .Unreal_Light_Shape, "_distance", "radius in centimetres converted to Source units"},
+	{"attenuationradius", .Unreal_Light_Shape, "_distance", "radius in Unreal units (2 cm) converted to Source units"},
 	{"innerconeangle", .Unreal_Light_Shape, "_inner_cone", "radians converted to degrees"},
 	{"outerconeangle", .Unreal_Light_Shape, "_cone", "radians converted to degrees"},
 	{"rotation", .Unreal_Rotation, "", "Unreal rotator converted to Source angles"},

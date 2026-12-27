@@ -63,10 +63,10 @@ move to the world (`convert.entity-collapsed`), otherwise it is kept and reporte
 | Unreal key | Behaviour |
 | --- | --- |
 | `LightColor` + `Brightness` | → `_light "R G B brightness"` (see below) |
-| `Rotation` | → `angles` (see below) |
+| `Rotation` | → `angles` (see below); dropped on point lights, see [Point lights have no angles](#point-lights-have-no-angles) |
 | `Tag` | → `targetname` |
 | `StaticMesh` | asset reference: reported, not resolved, dropped |
-| `DrawScale`, `DrawScale3D` | dropped, reported |
+| `DrawScale`, `DrawScale3D` | on `.ccmap` static mesh actors, baked into a scaled model variant (see below); otherwise dropped, reported |
 | `PrePivot` | dropped; the importer already folds it into the actor origin |
 | `bHiddenGame` | dropped, reported |
 
@@ -95,6 +95,50 @@ Falloff (`_fifty_percent_distance`, attenuation constants), light styles, HDR
 values and spot cone angles are not converted: Unreal expresses falloff with
 `Radius`/`FalloffExponent`, which do not correspond one-to-one to Source's baked
 parameters.
+
+### Point lights have no angles
+
+A Source `light` radiates in every direction and its FGD has no `angles` key.
+UE3 `PointLight` actors still carry a `Rotation`, and converting it gave every
+point light an `angles` key that Hammer's Check for Problems reports as
+`Entity has unused keyvalue "angles"` (228 times in `cc_arena01`, 2026-11-22).
+
+`emit_source_angles` (`convert/properties.odin`) therefore drops the rotation of
+`light` entities and reports `convert.light-angles-dropped` with the original
+rotator and the Source angles it would have produced, so nothing is lost from
+the report. `light_spot` and `light_environment` keep their angles: they aim
+the cone and the sun.
+
+To bring the key back (for a game whose point lights use it, such as a light
+with a projected texture or a custom FGD): remove the `light` branch at the top
+of `emit_source_angles`. `test_point_light_drops_angles` and
+`test_rotation_maps_both_directions` pin the current behaviour.
+
+## Scaled static meshes
+
+Source 1 props have no per-instance scale (`prop_static` has no `modelscale`
+in this branch). A `.ccmap` actor's scale is `DrawScale × DrawScale3D` on the
+actor times `Scale × Scale3D` on its `StaticMeshComponent`
+(`Actor_Info.scale`, `ue3/actor.odin`). When it is not 1, the importer names
+the prop's model `<mesh><suffix>` (`ue3.scale_suffix`: `_s2`, `_s0p5`,
+`_s1p05_1p05_0p5`, `m` for a minus sign), and `extract` writes that variant
+with the scale baked into the render and collision meshes
+(`ue3.static_mesh_scaled`; an odd number of negative axes mirrors the mesh, so
+triangle winding is reversed). `cc_arena01` uses 512 variants.
+
+Sky domes (`S_sky_*`, `*skydome*`, `*sky_sphere*`) are skipped instead: UE3 draws
+them with a large DrawScale around the level, and the Source map gets its sky
+from the skybox shell and `skyname`.
+
+The skybox shell encloses ±15000 (`convert.SEAL_HALF`), inside Source's
+±16384 world. A point entity whose origin lies outside it is dropped, with a
+`convert.outside-world` warning. vbsp would report it as a leak, and a leaked
+map gets no portal file, so vvis and vrad never run. Brush entities are kept.
+
+industrial01 spans x = -23738 … 25742, wider than Source's world. Its
+background (buildings, islands, a lighthouse, bridge piers) loses 36 entities
+this way. Source would draw them in a 3D skybox, which the converter does not
+build yet.
 
 ## Rotation
 

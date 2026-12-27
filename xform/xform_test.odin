@@ -11,7 +11,7 @@ test_source_and_unreal_frames_differ :: proc(t: ^testing.T) {
 	testing.expect(t, s.handedness == .Right)
 	testing.expect(t, u.handedness == .Left)
 	testing.expect(t, math.abs(s.units_per_meter - 39.37007874015748) < 1e-9)
-	testing.expect(t, math.abs(u.units_per_meter - 100) < 1e-12)
+	testing.expect(t, math.abs(u.units_per_meter - 50) < 1e-12)
 }
 
 @(test)
@@ -19,13 +19,14 @@ test_source_to_unreal_scale_and_mirror :: proc(t: ^testing.T) {
 	transform, ok := transform_between(source_1(), unreal_3())
 	testing.expect(t, ok)
 	testing.expect(t, transform.mirrored)
-	testing.expect(t, math.abs(transform.scale - 2.54) < 1e-12)
+	testing.expect(t, math.abs(transform.scale - 1.27) < 1e-12)
 
-	// One Source unit is one inch: 64 units become 162.56 Unreal units (cm).
+	// One Source unit is one inch, one Unreal 3 unit two centimetres: 64 units
+	// become 81.28 Unreal units.
 	p := apply_point(transform, {64, 32, 16})
-	testing.expect(t, math.abs(p.x - 162.56) < 1e-9)
-	testing.expect(t, math.abs(p.y + 81.28) < 1e-9) // Y is mirrored
-	testing.expect(t, math.abs(p.z - 40.64) < 1e-9)
+	testing.expect(t, math.abs(p.x - 81.28) < 1e-9)
+	testing.expect(t, math.abs(p.y + 40.64) < 1e-9) // Y is mirrored
+	testing.expect(t, math.abs(p.z - 20.32) < 1e-9)
 }
 
 @(test)
@@ -45,14 +46,14 @@ test_plane_keeps_outward_side_under_mirror :: proc(t: ^testing.T) {
 	moved, ok := apply_plane(transform, top)
 	testing.expect(t, ok)
 	testing.expect(t, math.abs(moved.normal.z - 1) < 1e-12)
-	testing.expect(t, math.abs(moved.dist - 162.56) < 1e-9)
+	testing.expect(t, math.abs(moved.dist - 81.28) < 1e-9)
 
 	// A +Y wall has to become a -Y wall after the mirror.
 	wall := geom.Plane{{0, 1, 0}, 64}
 	moved_wall, ok2 := apply_plane(transform, wall)
 	testing.expect(t, ok2)
 	testing.expect(t, math.abs(moved_wall.normal.y + 1) < 1e-12)
-	testing.expect(t, math.abs(moved_wall.dist - 162.56) < 1e-9)
+	testing.expect(t, math.abs(moved_wall.dist - 81.28) < 1e-9)
 }
 
 @(test)

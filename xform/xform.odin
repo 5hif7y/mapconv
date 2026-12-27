@@ -45,10 +45,15 @@ source_1 :: proc() -> CoordinateSystem {
 	}
 }
 
-// Unreal Engine 3: 1 unit == 1 centimeter, left-handed, +Z up, +X forward and
-// +Y to the right. Expressed in the right-handed canonical frame that Y axis is
-// mirrored, hence diag(1, -1, 1).
-UNREAL_3_UNITS_PER_METER :: 100.0
+// Unreal Engine 3: 1 unit == 2 centimeters (Epic's UE3 convention; 1 cm is
+// UE4's), left-handed, +Z up, +X forward and +Y to the right. Expressed in the
+// right-handed canonical frame that Y axis is mirrored, hence diag(1, -1, 1).
+//
+// Measured on CrimeCraft's arena01 against real objects (2026-11-18): a taxi is
+// 292 x 89 units (5.4 x 1.45 m), the Econoline van 266 x 121 (5.4 x 2.1 m), the
+// cone 32 tall, the bus 490 x 140: 1.6 to 2.3 cm per unit. At 1 cm per unit the
+// Source player (72 units, 1.83 m) stood twice the height of every car.
+UNREAL_3_UNITS_PER_METER :: 50.0
 
 unreal_3 :: proc() -> CoordinateSystem {
 	return {
@@ -57,7 +62,7 @@ unreal_3 :: proc() -> CoordinateSystem {
 		units_per_meter = UNREAL_3_UNITS_PER_METER,
 		to_canonical = geom.mat3_diag(1, -1, 1),
 		up_axis = 2,
-		notes = "Unreal Engine 3: 1 unit = 1 centimeter, Z up, left-handed",
+		notes = "Unreal Engine 3: 1 unit = 2 centimeters, Z up, left-handed",
 	}
 }
 

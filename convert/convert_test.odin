@@ -7,6 +7,7 @@ import "core:testing"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../xform"
 
 VMF_FIXTURE :: "tests/fixtures/source/cube.vmf"
 T3D_FIXTURE :: "tests/fixtures/unreal/cube.t3d"
@@ -44,11 +45,11 @@ test_vmf_to_t3d :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(result.output, "Class=PlayerStart"))
 	testing.expect(t, strings.contains(result.output, "Class=Brush"))
 
-	// 64 Source units are 162.56 Unreal units.
+	// 64 Source units are 81.28 Unreal units (2 cm each).
 	found_scaled_plane := false
 	for brush in result.doc.brushes {
 		for face in brush.faces {
-			if math.abs(face.plane.dist - 162.56) < 1e-6 {
+			if math.abs(face.plane.dist - 81.28) < 1e-6 {
 				found_scaled_plane = true
 			}
 		}
@@ -64,13 +65,28 @@ test_vmf_to_t3d :: proc(t: ^testing.T) {
 	testing.expect(t, found_transform, "the coordinate transform must be reported")
 }
 
+// count_world_brushes separates converted world brushes from seal_world's shell.
+count_world_brushes :: proc(doc: ^ir.Document) -> (converted, seals: int) {
+	for index in doc.world.brushes {
+		if strings.has_prefix(doc.brushes[index].id, SEAL_ID_PREFIX) {
+			seals += 1
+		} else {
+			converted += 1
+		}
+	}
+	return
+}
+
 @(test)
 test_t3d_to_vmf_moves_brush_actors_into_the_world :: proc(t: ^testing.T) {
 	src := read_fixture(t, T3D_FIXTURE)
 	result := convert_text(src, "cube.t3d", Options{to = .Source_VMF, profile_name = "unreal3-to-source1"})
 	testing.expect(t, result.ok)
 	testing.expect(t, !diag.has_errors(&result.diagnostics))
-	testing.expect_value(t, len(result.doc.world.brushes), 1)
+	// UE3 levels are open, so the six skybox slabs are added around the one brush.
+	converted, seals := count_world_brushes(&result.doc)
+	testing.expect_value(t, converted, 1)
+	testing.expect_value(t, seals, 6)
 	testing.expect_value(t, len(result.doc.entities), 1)
 	testing.expect_value(t, result.doc.entities[0].class_name, "light")
 	testing.expect(t, strings.contains(result.output, "worldspawn"))
@@ -87,11 +103,15 @@ test_roundtrip_preserves_geometry :: proc(t: ^testing.T) {
 
 	back := convert_text(to_unreal.output, "cube.t3d", Options{to = .Source_VMF, profile_name = "unreal3-to-source1"})
 	testing.expect(t, back.ok)
-	testing.expect_value(t, len(back.doc.world.brushes), 1)
+	converted, _ := count_world_brushes(&back.doc)
+	testing.expect_value(t, converted, 1)
 	back_brush := &back.doc.brushes[back.doc.world.brushes[0]]
 	testing.expect_value(t, len(back_brush.faces), 6)
 
 	original := convert_text(source, "cube.vmf", Options{to = .Source_VMF})
+	// Source to Source keeps the map as authored: no shell around it.
+	_, original_seals := count_world_brushes(&original.doc)
+	testing.expect_value(t, original_seals, 0)
 	original_brush := &original.doc.brushes[original.doc.world.brushes[0]]
 	for face, i in back_brush.faces {
 		want := original_brush.faces[i]
@@ -246,15 +266,24 @@ test_rotation_maps_both_directions :: proc(t: ^testing.T) {
 	testing.expect_value(t, start.rotation.roll, i32(0))
 	testing.expect(t, start.angles == geom.VEC3_ZERO)
 
-	// And back: Unreal yaw 16384 -> Source yaw -90.
+	// And back: Unreal yaw 16384 -> Source yaw -90. The fixture's actor is a
+	// point light, which has no angles key in Source, so the converted value
+	// is checked in the diagnostic that reports dropping it.
 	unreal := read_fixture(t, T3D_FIXTURE)
 	to_source := convert_text(unreal, "cube.t3d", Options{to = .Source_VMF, profile_name = "unreal3-to-source1"})
 	for entity in to_source.doc.entities {
 		if entity.class_name == "light" {
 			testing.expect(t, !entity.has_rotation)
-			testing.expect(t, math.abs(entity.angles.y + 90) < 1e-6, "Unreal yaw 90 degrees must become Source yaw -90")
+			testing.expect(t, entity.angles == geom.VEC3_ZERO, "a point light must not carry angles")
 		}
 	}
+	reported := false
+	for item in to_source.diagnostics.items {
+		if item.code == "convert.light-angles-dropped" {
+			reported = strings.contains(item.message, "(0 -90 0)")
+		}
+	}
+	testing.expect(t, reported, "Unreal yaw 90 degrees must be reported as Source yaw -90")
 }
 
 @(test)
@@ -328,4 +357,24 @@ entity
 		}
 	}
 	testing.expect(t, false, "targetname should become Tag")
+}
+
+// A prop past the skybox shell would leak (industrial01's background); one
+// inside stays, and so does a brush entity whatever its origin.
+@(test)
+test_drop_outside_world :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Source_VMF, xform.source_1())
+	ir.add_entity(&doc, ir.Entity{class_name = "prop_static", origin = {100, 0, 0}})
+	ir.add_entity(&doc, ir.Entity{class_name = "prop_static", origin = {25742, 0, 0}})
+	ir.add_entity(&doc, ir.Entity{class_name = "prop_static", origin = {0, -15001, 0}})
+	brushes := make([dynamic]int, 0, 1)
+	defer delete(brushes)
+	append(&brushes, 0)
+	ir.add_entity(&doc, ir.Entity{class_name = "func_detail", origin = {20000, 0, 0}, brushes = brushes})
+	d := diag.init()
+	testing.expect_value(t, drop_outside_world(&doc, &d), 2)
+	testing.expect_value(t, len(doc.entities), 2)
+	testing.expect_value(t, doc.entities[0].origin.x, 100)
+	testing.expect_value(t, doc.entities[1].class_name, "func_detail")
+	testing.expect_value(t, d.counts[int(diag.Severity.Warning)], 1)
 }

@@ -6,6 +6,8 @@ package convert
 
 import "core:fmt"
 import "core:math"
+import "core:os"
+import "core:path/filepath"
 import "core:sort"
 import "core:strings"
 import "../bsp"
@@ -170,6 +172,44 @@ convert_text :: proc(contents, source_path: string, opts: Options) -> Result {
 	return convert_bytes(transmute([]u8)contents, source_path, opts)
 }
 
+// SEAL_HALF is the inner half size of the skybox shell seal_world builds.
+SEAL_HALF :: f64(15000)
+
+// SEAL_ID_PREFIX names the six slabs seal_world adds, so a reader of the result
+// can tell them from converted geometry.
+SEAL_ID_PREFIX :: "mapconv-seal-"
+
+// drop_outside_world removes point entities whose origin lies outside the
+// sealed volume. vbsp reports any of them as a leak, and a leaked map gets no
+// portal file, so vvis and vrad never run: industrial01 has 33 such props
+// (background buildings, islands, a lighthouse, up to x = 25742), while
+// Source's world ends at +/-16384. Source would draw them in a 3D skybox; the
+// converter has none yet, so they are dropped and counted.
+drop_outside_world :: proc(doc: ^ir.Document, d: ^diag.Diagnostics) -> int {
+	kept := 0
+	dropped := 0
+	for i in 0 ..< len(doc.entities) {
+		e := doc.entities[i]
+		o := e.origin
+		outside := abs(o.x) > SEAL_HALF || abs(o.y) > SEAL_HALF || abs(o.z) > SEAL_HALF
+		if outside && len(e.brushes) == 0 {
+			dropped += 1
+			continue
+		}
+		doc.entities[kept] = e
+		kept += 1
+	}
+	resize(&doc.entities, kept)
+	if dropped > 0 {
+		diag.warn(
+			d,
+			"convert.outside-world",
+			fmt.aprintf("dropped %d point entit(ies) outside the +/-%.0f world shell (vbsp would report a leak)", dropped, SEAL_HALF),
+		)
+	}
+	return dropped
+}
+
 // convert_bytes is the entry point for binary formats too (BSP).
 // Source needs a sealed world; UE3 levels are open and mesh based. Build a
 // hollow skybox shell (six slabs) around the converted bounds: a solid box
@@ -180,12 +220,12 @@ seal_world :: proc(doc: ^ir.Document, pad: f64) {
 	// lets it cut through meshes, which shows up as flat surfaces slicing the
 	// map. Source's world is limited to +/-16384, so a fixed shell that encloses
 	// that volume is always safe.
-	half: f64 = 15000
+	half := SEAL_HALF
 	lo := geom.Vec3{-half, -half, -half}
 	hi := geom.Vec3{half, half, half}
 
 	add_box :: proc(doc: ^ir.Document, a, b: geom.Vec3) {
-		brush := ir.Brush{id = fmt.aprintf("mapconv-seal-%d", len(doc.brushes)), op = .Add}
+		brush := ir.Brush{id = fmt.aprintf("%s%d", SEAL_ID_PREFIX, len(doc.brushes)), op = .Add}
 		brush.faces = make([dynamic]ir.Face, 0, 6)
 		uy := geom.Vec3{0, 1, 0}; uz := geom.Vec3{0, 0, 1}; ux := geom.Vec3{1, 0, 0}
 		add := proc(brush: ^ir.Brush, n: geom.Vec3, d: f64, p0, p1, p2, p3: geom.Vec3, u, v: geom.Vec3) {
@@ -271,6 +311,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if diag.has_errors(&res.diagnostics) {
 		return res
 	}
+	if res.source_format == .UE3_Package {
+		add_sublevel_spawns(&res.doc, source_path, &res.diagnostics)
+	}
 
 	// 2. Coordinate and unit transformation, only when the frames differ.
 	if engine_of(res.source_format) != engine_of(res.target_format) {
@@ -331,7 +374,10 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		}
 	}
 
-	if res.target_format == .Source_VMF {
+	// 3c. What a compilable Source map needs and a foreign level does not have. A
+	// Source map converted to VMF is already sealed, has its own sky, spawns and
+	// prop keys, and must come out as authored.
+	if res.target_format == .Source_VMF && engine_of(res.source_format) != .Source {
 		// vbsp resolves skybox materials from worldspawn's skyname; UE3 maps
 		// carry no such key, so pick a sky that ships with the destination.
 		has_sky := false
@@ -344,6 +390,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 			append(&res.doc.world.props, ir.Property{key = "skyname", value = "sky_cs15_daylight01_hdr", raw = "sky_cs15_daylight01_hdr"})
 		}
 		seal_world(&res.doc, 1024)
+		drop_outside_world(&res.doc, &res.diagnostics)
+		assign_team_spawns(&res.doc, &res.diagnostics)
+		make_props_solid(&res.doc)
 	}
 
 	// 4. Validation of what is about to be written.
@@ -668,4 +717,119 @@ is_finite :: proc(v: geom.Vec3) -> bool {
 
 is_finite_f64 :: proc(v: f64) -> bool {
 	return !math.is_nan(v) && !math.is_inf(v)
+}
+
+// SPAWN_SUBLEVELS are the game-mode sublevels a geometry level's spawn points
+// live in, in order of preference. CrimeCraft streams arena01.ccmap (geometry)
+// with arena01_FFA / _TDM / _CTZ (spawns and mode actors); free-for-all is the
+// mode normalised to Source deathmatch, so it comes first. A geometry level
+// named <map>_geom (compound04_geom) has its sublevels under <map>.
+SPAWN_SUBLEVELS :: []string{"_FFA", "_DM", "_TDM", "_CTF", "_HQ", "_CTZ", "_CTP", "_ROB"}
+
+// add_sublevel_spawns copies the PlayerStart entities of a sibling game-mode
+// sublevel when the level itself has none: without a spawn a Source player who
+// joins a team is sent back to the menu. Sublevels share the world frame, so
+// positions are used as they are.
+add_sublevel_spawns :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagnostics) {
+	for entity in doc.entities {
+		if entity.class_name == "PlayerStart" {
+			return
+		}
+	}
+	dir := filepath.dir(source_path)
+	ext := filepath.ext(source_path)
+	full_stem := filepath.stem(source_path)
+	stems := [2]string{full_stem, strings.trim_suffix(full_stem, "_geom")}
+	for stem, stem_index in stems {
+		if stem_index == 1 && stem == full_stem {
+			break
+		}
+		for suffix in SPAWN_SUBLEVELS {
+			path := strings.concatenate({dir, "/", stem, suffix, ext}, context.temp_allocator)
+			data, err := os.read_entire_file(path, context.allocator)
+			if err != nil {
+				continue
+			}
+			sub, sub_d := ue3.import_document(data, path)
+			delete(sub_d.items)
+			added := 0
+			for entity in sub.entities {
+				if entity.class_name == "PlayerStart" {
+					append(&doc.entities, entity)
+					added += 1
+				}
+			}
+			if added > 0 {
+				diag.info(dg, "ue3.sublevel-spawns", fmt.aprintf("%d spawn point(s) taken from the game-mode sublevel %s%s", added, stem, suffix), source_path)
+				return
+			}
+		}
+	}
+	diag.warn(dg, "ue3.no-spawns", "no PlayerStart in the level or its game-mode sublevels; players cannot spawn", source_path)
+}
+
+// SPAWN_LIFT raises Source spawn points off the floor they were placed on.
+SPAWN_LIFT :: 16.0
+
+// assign_team_spawns splits Source spawn points between the two teams. Counter-
+// Strike spawns a player at its team's info_player_terrorist or
+// info_player_counterterrorist and sends the player back to the menu without
+// one; deathmatch uses both sets. Spawns alternate T / CT, and the first one is
+// also kept as info_player_start for spectators and the server's own checks.
+assign_team_spawns :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	count := 0
+	first := -1
+	for &entity, i in doc.entities {
+		if entity.class_name != "info_player_start" {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		entity.class_name = count % 2 == 0 ? "info_player_terrorist" : "info_player_counterterrorist"
+		count += 1
+	}
+	if first < 0 {
+		return
+	}
+	// UE3 puts a PlayerStart's origin where its collision cylinder sits; Source
+	// tests the player hull from the origin up and rejects the spawn when it
+	// starts in solid. Lifting by SPAWN_LIFT took arena01 from 85 rejected spawns
+	// of 164 to 45 (32 units gave 44, so the rest are not a height problem).
+	for &entity in doc.entities {
+		if entity.class_name == "info_player_terrorist" || entity.class_name == "info_player_counterterrorist" {
+			entity.origin.z += SPAWN_LIFT
+		}
+	}
+	start := doc.entities[first]
+	start.class_name = "info_player_start"
+	append(&doc.entities, start)
+	diag.info(dg, "convert.team-spawns", fmt.aprintf("%d spawn point(s) split between the terrorist and counter-terrorist teams", count), "")
+}
+
+// make_props_solid gives every prop_static "solid" "6" (VPhysics) and turns
+// off self-shadowing in the light bake. Hammer always
+// writes the key; vbsp reads a missing one as 0, SOLID_NONE, so the prop's .phy
+// is compiled and shipped but the player walks through it (arena01's floor and
+// objects, 2026-11-18).
+make_props_solid :: proc(doc: ^ir.Document) {
+	for &entity in doc.entities {
+		if entity.class_name != "prop_static" {
+			continue
+		}
+		has_solid := false
+		for prop in entity.props {
+			if prop.key == "solid" {
+				has_solid = true
+				break
+			}
+		}
+		if !has_solid {
+			ir.push_property(&entity.props, "solid", "6", "6")
+		}
+		// With per-vertex prop lighting (vrad -StaticPropLighting) a solid prop
+		// shadows its own vertices: they sit on its collision surface, so every
+		// ray to a light starts blocked and arena01's sand floor baked black.
+		ir.push_property(&entity.props, "disableselfshadowing", "1", "1")
+	}
 }
