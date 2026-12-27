@@ -45,6 +45,7 @@ mapconv audit    --corpus <dir> [--json] [--output <baseline.json>] [--diff <bas
 mapconv verify   --input <file.vpk|file.bsp>   # every CRC32 the file claims, checked
 mapconv verify   --corpus <dir>               # every archive and pakfile in a tree
 mapconv inventory --input <dir>   what a tree is made of, group by group, with a digest
+mapconv model    --input <file.qc> --output <models dir>   # .mdl/.vvd/.vtx/.phy of an extracted prop, no studiomdl
 mapconv --version
 ```
 

@@ -6,7 +6,7 @@ ODIN ?= odin
 BIN  := mapconv.exe
 
 # Packages in dependency order; those without *_test.odin are skipped.
-PACKAGES := geom xform ir diag profile kv vmf bsp t3d ue3 vtf convert
+PACKAGES := geom xform ir diag profile kv vmf bsp t3d ue3 vtf studio convert
 
 .PHONY: all build test test-verbose clean fmt
 
