@@ -60,7 +60,7 @@ What is lost, and the diagnostic that says so:
 
 CSSO's `vbsp` compiles 124 of the 125 maps, all sealed. Six slabs around the rebuilt solids
 close the maps where air reaches the edge of the box or vbsp loses a solid. `rocket_frenzy` was
-over every limit: thousands of its solids are sky or belong to entities, which cannot become
+over every limit: 3788 of its solids belong to entities, which cannot become
 models. No map has been opened in the game.
 
 Ladders and monster clips become compiler textures in the world. Written as Valve 220, Quake 3

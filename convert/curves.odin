@@ -374,7 +374,17 @@ grid_to_patch :: proc(face: ^ir.Face, number: int) -> ir.Patch {
 // limit, starting with those that cover the least for what they cost.
 spare_patches_to_meshes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	total := displacement_count(doc, 1)
-	if total <= MAX_DISPLACEMENTS {
+	moved := make([]bool, len(doc.patches))
+	defer delete(moved)
+	strips, count := 0, 0
+	for &p, i in doc.patches {
+		if is_strip(&p) {
+			moved[i] = true
+			strips += 1
+			total -= (p.width - 1) / 2 * ((p.height - 1) / 2)
+		}
+	}
+	if total <= MAX_DISPLACEMENTS && strips == 0 {
 		return
 	}
 	Cost :: struct {
@@ -398,12 +408,12 @@ spare_patches_to_meshes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	slice.sort_by(list, proc(a, b: Cost) -> bool {
 		return a.worth != b.worth ? a.worth < b.worth : a.patch < b.patch
 	})
-	moved := make([]bool, len(doc.patches))
-	defer delete(moved)
-	count := 0
 	for c in list {
 		if total <= MAX_DISPLACEMENTS {
 			break
+		}
+		if moved[c.patch] {
+			continue
 		}
 		moved[c.patch] = true
 		total -= c.pieces
@@ -425,7 +435,27 @@ spare_patches_to_meshes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	for &e in doc.entities {
 		take(doc, &e, moved)
 	}
-	diag.info(dg, "convert.patches-to-meshes", fmt.aprintf("%d small curve(s) over Source's %d displacements are written as triangles", count, MAX_DISPLACEMENTS))
+	if count > 0 {
+		diag.info(dg, "convert.patches-to-meshes", fmt.aprintf("%d small curve(s) over Source's %d displacements are written as triangles", count, MAX_DISPLACEMENTS))
+	}
+	if strips > 0 {
+		diag.info(dg, "convert.strips-to-meshes", fmt.aprintf("%d long narrow curve(s) are written as triangles: vbsp cannot build their collision", strips))
+	}
+}
+
+// is_strip: a piece much longer than wide and only a few units wide. vbsp's physics fails
+// on such a displacement, and with it the whole map.
+is_strip :: proc(p: ^ir.Patch) -> bool {
+	for y := 0; y + 2 < p.height; y += 2 {
+		for x := 0; x + 2 < p.width; x += 2 {
+			a, b, c := p.points[y * p.width + x].position, p.points[y * p.width + x + 2].position, p.points[(y + 2) * p.width + x].position
+			across, along := geom.length(geom.sub(b, a)), geom.length(geom.sub(c, a))
+			if min(across, along) < 12 && max(across, along) > 16 * min(across, along) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // tessellate cuts every piece of a patch in four steps each way.
