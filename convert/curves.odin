@@ -507,7 +507,12 @@ tool_patches_to_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 // wedge is the prism behind a triangle.
 wedge :: proc(corners: [3]geom.Vec3, thickness: f64, material: string) -> (brush: ir.Brush, ok: bool) {
 	normal := geom.normalize(geom.cross(geom.sub(corners[1], corners[0]), geom.sub(corners[2], corners[0]))) or_return
-	if geom.length(geom.cross(geom.sub(corners[1], corners[0]), geom.sub(corners[2], corners[0]))) < 2 {
+	// vbsp's physics gives up on needles.
+	longest := 0.0
+	for p, i in corners {
+		longest = max(longest, geom.length(geom.sub(corners[(i + 1) % 3], p)))
+	}
+	if geom.length(geom.cross(geom.sub(corners[1], corners[0]), geom.sub(corners[2], corners[0]))) < longest {
 		return
 	}
 	brush = ir.make_brush("", .Add)

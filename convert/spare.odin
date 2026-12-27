@@ -14,7 +14,7 @@ import "../ir"
 
 BRUSH_BUDGET :: 7600
 SIDE_BUDGET :: 60000
-PLANE_BUDGET :: 60000
+PLANE_BUDGET :: 56000
 
 Plane_Key :: [4]int
 
@@ -31,7 +31,7 @@ plane_key :: proc(p: geom.Plane) -> Plane_Key {
 	if n.x < -1e-6 || abs(n.x) <= 1e-6 && (n.y < -1e-6 || abs(n.y) <= 1e-6 && n.z < 0) {
 		q = geom.plane_flip(p)
 	}
-	return {int(math.round(q.normal.x * 10000)), int(math.round(q.normal.y * 10000)), int(math.round(q.normal.z * 10000)), int(math.round(q.dist * 100))}
+	return {int(math.round(q.normal.x * 100000)), int(math.round(q.normal.y * 100000)), int(math.round(q.normal.z * 100000)), int(math.round(q.dist * 100))}
 }
 
 enter :: proc(t: ^Table, b: ^ir.Brush, sign: int) {

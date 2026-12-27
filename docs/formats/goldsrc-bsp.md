@@ -58,9 +58,10 @@ What is lost, and the diagnostic that says so:
 
 ## To Source
 
-CSSO's `vbsp` compiles 124 of the 125 maps, 121 of them sealed. `c1a2b`, `c1a4` and `c2a2h`
-leak: vbsp loses a solid with two almost parallel sides. `rocket_frenzy` needs 10703 solids and
-the limit is 8192 (`convert.too-many-brushes`). No map has been opened in the game.
+CSSO's `vbsp` compiles 124 of the 125 maps, all sealed. Six slabs around the rebuilt solids
+close the maps where air reaches the edge of the box or vbsp loses a solid. `rocket_frenzy` was
+over every limit: thousands of its solids are sky or belong to entities, which cannot become
+models. No map has been opened in the game.
 
 Ladders and monster clips become compiler textures in the world. Written as Valve 220, Quake 3
 or id Tech 4 text and read back, every face keeps its plane and texture.
