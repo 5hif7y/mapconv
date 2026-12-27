@@ -112,6 +112,11 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 			}
 		}
 	}
+	if engine == .IdTech3 {
+		if n := walls_by_contents(doc); n > 0 {
+			diag.info(dg, "convert.invisible-walls", fmt.aprintf("%d invisible brush(es) stop only what their contents say", n))
+		}
+	}
 	if hidden > 0 {
 		diag.info(dg, "convert.hidden-sides", fmt.aprintf("%d brush side(s) the source map does not draw get the nodraw texture", hidden))
 	}
@@ -126,6 +131,49 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	if changed > 0 {
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler or sky textures renamed to Source's", changed))
 	}
+}
+
+// walls_by_contents reads what an invisible brush of a compiled map stops. The name of its
+// texture says it too, but every game adds names of its own.
+walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
+	SOLID, PLAYERS, MONSTERS :: 0x1, 0x10000, 0x20000
+	// Call of Duty: things thrown and shots.
+	MISSILES, SHOTS :: 0x80, 0x2000
+	next_brush: for &brush in doc.brushes {
+		value, known := ir.property_f64(brush.props[:], "map.contents")
+		contents := u32(i64(value))
+		if !known || contents & SOLID != 0 {
+			continue
+		}
+		wall := ""
+		switch {
+		case contents & PLAYERS != 0 && contents & MONSTERS != 0:
+			wall = "TOOLS/TOOLSCLIP"
+		case contents & PLAYERS != 0:
+			wall = "TOOLS/TOOLSPLAYERCLIP"
+		case contents & MONSTERS != 0:
+			wall = "TOOLS/TOOLSNPCCLIP"
+		case contents & (MISSILES | SHOTS) != 0 && doc.metadata.format == .CoD1_BSP:
+			wall = "TOOLS/TOOLSBLOCKBULLETS"
+		case:
+			continue
+		}
+		same := true
+		for face in brush.faces {
+			if !strings.has_prefix(face.material, "TOOLS/") || face.material == "TOOLS/TOOLSINVISIBLELADDER" {
+				continue next_brush
+			}
+			same &&= face.material == wall
+		}
+		if same {
+			continue
+		}
+		for &face in brush.faces {
+			face.material = wall
+		}
+		changed += 1
+	}
+	return
 }
 
 // from_source is the way back.

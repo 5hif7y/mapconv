@@ -30,7 +30,7 @@ Piece :: struct {
 }
 
 // meshes_to_models moves the meshes of the document into static props.
-meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagnostics) -> []Model_File {
+meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagnostics, solids_too: []int = nil) -> []Model_File {
 	pieces: [dynamic]Piece
 	cells := make(map[[3]int]int) // the piece a cell is filling
 	defer delete(cells)
@@ -96,6 +96,72 @@ meshes_to_models :: proc(doc: ^ir.Document, source_path: string, dg: ^diag.Diagn
 					}
 					append(&piece.collision, prism)
 				}
+			}
+		}
+	}
+
+	sizes := make(map[string][2]f64)
+	defer delete(sizes)
+	for m in doc.materials {
+		sizes[m.name] = m.width > 0 && m.height > 0 ? {f64(m.width), f64(m.height)} : {128, 128}
+	}
+	for index in solids_too {
+		brush := &doc.brushes[index]
+		points := make([dynamic]geom.Vec3, 0, 24, context.temp_allocator)
+		for &face in brush.faces {
+			next_point: for p in face.winding {
+				for q in points {
+					if geom.approx_equal(p, q, 0.01) {
+						continue next_point
+					}
+				}
+				append(&points, p)
+			}
+		}
+		if len(points) < 4 {
+			continue
+		}
+		middle: geom.Vec3
+		for p in points {
+			middle = geom.add(middle, geom.div(p, f64(len(points))))
+		}
+		// The origin goes in front of a side somebody sees.
+		front := 0
+		for &f, i in brush.faces {
+			if !strings.has_prefix(f.material, "TOOLS/") && len(f.winding) >= 3 {
+				front = i
+				break
+			}
+		}
+		center: geom.Vec3
+		for p in brush.faces[front].winding {
+			center = geom.add(center, geom.div(p, f64(len(brush.faces[front].winding))))
+		}
+		center = geom.add(center, brush.faces[front].plane.normal)
+		piece := piece_for(&pieces, &cells, middle, geom.sub(center, middle))
+		hull := make([][3]f32, len(points))
+		for p, i in points {
+			hull[i] = turn(geom.sub(p, piece.center))
+		}
+		append(&piece.collision, hull)
+		for &f in brush.faces {
+			if strings.has_prefix(f.material, "TOOLS/") || len(f.winding) < 3 {
+				continue
+			}
+			size, known := sizes[f.material]
+			if !known {
+				size = {128, 128}
+			}
+			corner :: proc(f: ^ir.Face, p, center: geom.Vec3, size: [2]f64) -> studio.Vertex {
+				u, v := ir.texel_at(f.uv, p)
+				if !f.uv.normalized {
+					u, v = u / size.x, v / size.y
+				}
+				at, n := geom.sub(p, center), f.plane.normal
+				return {{f32(at.y), f32(-at.x), f32(at.z)}, {f32(n.y), f32(-n.x), f32(n.z)}, {f32(u), f32(1 - v)}}
+			}
+			for k in 1 ..< len(f.winding) - 1 {
+				append(&piece.drawn, studio.Triangle{f.material, {corner(&f, f.winding[0], piece.center, size), corner(&f, f.winding[k], piece.center, size), corner(&f, f.winding[k + 1], piece.center, size)}})
 			}
 		}
 	}

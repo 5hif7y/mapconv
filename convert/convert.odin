@@ -464,8 +464,11 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if opts.models && res.target_format == .Source_VMF {
 		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}
-	if opts.models && res.target_format == .Source_VMF && len(res.doc.meshes) > 0 {
-		res.models = meshes_to_models(&res.doc, source_path, &res.diagnostics)
+	if opts.models && res.target_format == .Source_VMF {
+		spare := crossing ? spare_brushes(&res.doc, &res.diagnostics) : nil
+		if len(res.doc.meshes) + len(spare) > 0 {
+			res.models = meshes_to_models(&res.doc, source_path, &res.diagnostics, spare)
+		}
 	}
 	fit_target(&res)
 
@@ -664,8 +667,12 @@ fit_target :: proc(res: ^Result) {
 			plain_tool_projections(doc)
 		}
 		texel_projections(doc, dg)
-		if len(doc.brushes) > SOURCE_MAX_BRUSHES {
-			diag.warn(dg, "convert.too-many-brushes", fmt.aprintf("%d brushes; Source's compiler stops at %d", len(doc.brushes), SOURCE_MAX_BRUSHES))
+		used := len(doc.world.brushes)
+		for e in doc.entities {
+			used += len(e.brushes)
+		}
+		if used > SOURCE_MAX_BRUSHES {
+			diag.warn(dg, "convert.too-many-brushes", fmt.aprintf("%d brushes; Source's compiler stops at %d", used, SOURCE_MAX_BRUSHES))
 		}
 	case .Unreal_T3D:
 		texel_projections(doc, dg)
