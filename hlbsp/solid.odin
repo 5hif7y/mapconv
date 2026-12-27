@@ -439,19 +439,43 @@ join_all :: proc(s: ^Solver) {
 	}
 }
 
-// solve returns the solids of a model.
-// `reach` lists points the box must hold too: an entity in the solid ground outside the
-// map's box would otherwise stand in the open.
-solve :: proc(f: ^File, number: int, reach: []geom.Vec3 = nil) -> Solver {
-	// Solid ground around the world goes on for ever; this much of it closes the map.
-	MARGIN :: 16
-	m := model(f, number)
-	s := Solver{f = f}
-	low, high := m.mins, m.maxs
+// MARGIN: solid ground around the world goes on for ever; this much of it closes the map.
+MARGIN :: 16
+
+reached :: proc(m: Model, reach: []geom.Vec3) -> (low, high: geom.Vec3) {
+	low, high = m.mins, m.maxs
 	for p in reach {
 		low = {min(low.x, p.x), min(low.y, p.y), min(low.z, p.z)}
 		high = {max(high.x, p.x), max(high.y, p.y), max(high.z, p.z)}
 	}
+	return
+}
+
+// shell is six slabs around everything solve returns for the world. In some maps air
+// reaches the edge of the box, and vbsp can lose a solid; either opens the map.
+shell :: proc(m: Model, reach: []geom.Vec3) -> (slabs: [6]Region) {
+	low, high := reached(m, reach)
+	for &slab, i in slabs {
+		a := [3]f64{low.x - MARGIN * 2, low.y - MARGIN * 2, low.z - MARGIN * 2}
+		b := [3]f64{high.x + MARGIN * 2, high.y + MARGIN * 2, high.z + MARGIN * 2}
+		if i % 2 == 0 {
+			b[i / 2] = a[i / 2] + MARGIN
+		} else {
+			a[i / 2] = b[i / 2] - MARGIN
+		}
+		slab = box(vec(a), vec(b), 0)
+		slab.contents = CONTENTS_SOLID
+	}
+	return
+}
+
+// solve returns the solids of a model.
+// `reach` lists points the box must hold too: an entity in the solid ground outside the
+// map's box would otherwise stand in the open.
+solve :: proc(f: ^File, number: int, reach: []geom.Vec3 = nil) -> Solver {
+	m := model(f, number)
+	s := Solver{f = f}
+	low, high := reached(m, reach)
 	walk(&s, m.root, box(low, high, MARGIN))
 	painted := make([dynamic]Region, 0, len(s.regions))
 	for r in s.regions {

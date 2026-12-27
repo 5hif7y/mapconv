@@ -200,8 +200,8 @@ faces_with :: proc(doc: ^ir.Document, brushes: []int, material: string) -> (n: i
 test_solids_come_back_from_the_tree :: proc(t: ^testing.T) {
 	doc, d := import_document(build(), "room.bsp")
 	testing.expect(t, !diag.has_errors(&d))
-	// Six slabs, and the floor is two because it shows two textures.
-	testing.expect_value(t, len(doc.world.brushes), 7)
+	// Six walls, the floor in two because it shows two textures, and six slabs around.
+	testing.expect_value(t, len(doc.world.brushes), 13)
 	testing.expect_value(t, faces_with(&doc, doc.world.brushes[:], "wall"), 6)
 	testing.expect_value(t, faces_with(&doc, doc.world.brushes[:], "tile"), 1)
 	for i in doc.world.brushes {

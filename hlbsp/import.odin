@@ -83,7 +83,7 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 }
 
 report :: proc(b: ^Builder, owned: []bool, embedded: int, path: string) {
-	diag.info(b.d, "bsp30.solids-rebuilt", fmt.aprintf("%d solid(s) rebuilt from the drawing tree: %d cuts to separate textures, %d joins; they are not the author's brushes", len(b.doc.brushes), b.divided, b.joined), path)
+	diag.info(b.d, "bsp30.solids-rebuilt", fmt.aprintf("%d solid(s) rebuilt from the drawing tree: %d cuts to separate textures, %d joins; they are not the author's brushes, and six slabs around them close the map", len(b.doc.brushes), b.divided, b.joined), path)
 	diag.info(b.d, "bsp30.hidden-sides", fmt.aprintf("%d side(s) nobody sees get a compiler texture; the author's is not in the file", b.hidden), path)
 	if b.ambiguous > 0 {
 		diag.warn(b.d, "bsp30.side-texture-approximated", fmt.aprintf("%d side(s) show several textures and could not be divided; the largest is used", b.ambiguous), path)
@@ -140,6 +140,11 @@ import_model :: proc(b: ^Builder, number: int, entity: ^ir.Entity, reach: []geom
 	context.allocator = virtual.arena_allocator(&arena)
 	s := solve(b.f, number, reach)
 	hull := false
+	if number == 0 {
+		for slab in shell(model(b.f, 0), reach) {
+			append(&s.regions, slab)
+		}
+	}
 	if len(s.regions) == 0 && number > 0 {
 		s = solve_hull(b.f, number)
 		hull = len(s.regions) > 0
