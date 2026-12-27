@@ -15,6 +15,58 @@ Material_Texture :: struct {
 	has_texture:   bool,
 	bump_name:     string,
 	has_bump:      bool,
+	// A second texture the material lays over the diffuse (Diffuse_Detail in
+	// CrimeCraft's Mat_Default_DiffuseRGB1_DetailDiffuseRGB2), and its tiling.
+	detail_name:   string,
+	has_detail:    bool,
+	detail_scale:  f32,
+}
+
+// Material_Parameter is one element of a material instance's TextureParameterValues
+// or VectorParameterValues: the parameter name and its value.
+Material_Parameter :: struct {
+	name:    string,
+	texture: string,
+	color:   [4]f32,
+}
+
+// read_material_parameters reads a parameter array: INT count, then per element a
+// tagged struct (ParameterName, ParameterValue, ExpressionGUID).
+read_material_parameters :: proc(pkg: ^Package, tag: Property_Tag, allocator := context.allocator) -> []Material_Parameter {
+	end := tag.value_offset + int(tag.size)
+	r := Reader{data = pkg.data, pos = tag.value_offset, limit = end}
+	count := read_i32(&r)
+	if r.failed || count <= 0 || count > 256 {
+		return nil
+	}
+	out := make([dynamic]Material_Parameter, 0, int(count), allocator)
+	for _ in 0..<int(count) {
+		d := diag.init()
+		tags := read_tag_stream(pkg, &r, end, len(pkg.data), context.temp_allocator, &d)
+		failed := diag.has_errors(&d)
+		delete(d.items)
+		if failed || tags == nil {
+			break
+		}
+		param: Material_Parameter
+		for t in tags {
+			vr := Reader{data = pkg.data, pos = t.value_offset, limit = t.value_offset + int(t.size)}
+			switch tag_name(pkg, t) {
+			case "ParameterName":
+				param.name = name_text(pkg, read_name_ref(&vr))
+			case "ParameterValue":
+				if name_text(pkg, t.type) == "ObjectProperty" {
+					param.texture = package_index_name(pkg, read_i32(&vr))
+				} else if name_text(pkg, t.struct_name) == "LinearColor" {
+					for k in 0..<4 {
+						param.color[k] = read_f32(&vr)
+					}
+				}
+			}
+		}
+		append(&out, param)
+	}
+	return out[:]
 }
 
 read_material_texture :: proc(pkg: ^Package, export_index: int, allocator := context.allocator) -> (info: Material_Texture, d: diag.Diagnostics) {
@@ -41,41 +93,132 @@ read_material_texture :: proc(pkg: ^Package, export_index: int, allocator := con
 		if r.failed || count <= 0 || count > 4096 {
 			continue
 		}
+		best_score := min(int)
 		for _ in 0..<int(count) {
 			value := read_i32(&r)
 			if r.failed {
 				break
 			}
 			name := package_index_name(pkg, value)
-			if name != "" && name != "None" {
-				// The first reference is not necessarily the diffuse: UE3 lists
-				// normal maps among them. A normal map used as $basetexture is
-				// what produced the purple/striped surfaces in the engine.
-				if looks_like_normal(name) {
-					if !info.has_bump {
-						info.bump_name = name
-						info.has_bump = true
-					}
-				} else if looks_like_mask(name) {
-					// Channel masks (floor_mask) render as flat RGB if used as
-					// the diffuse; leave the base empty for the fallback.
-					continue
-				} else if !info.has_texture {
-					info.texture_name = name
-					info.has_texture = true
+			if name == "" || name == "None" {
+				continue
+			}
+			// UE3 lists normal maps among the references. A normal map used as
+			// $basetexture is what produced the purple surfaces in the engine.
+			if looks_like_normal(name) {
+				if !info.has_bump {
+					info.bump_name = name
+					info.has_bump = true
 				}
+				continue
+			}
+			if looks_like_mask(name) {
+				// Channel masks (floor_mask) render as flat RGB if used as
+				// the diffuse; leave the base empty for the fallback.
+				continue
+			}
+			// The list is not ordered by role: arena01's M_stad_ground_sand
+			// starts with sand_detail and M_pipe_01 has T_pipe_01_cs fourth.
+			// Every candidate is scored instead of taking the first one.
+			score := diffuse_score(info.material_name, name)
+			if score > best_score {
+				best_score = score
+				info.texture_name = name
+				info.has_texture = true
 			}
 		}
 		if info.has_texture {
 			break
 		}
 	}
+	// A material instance names its textures by role. When it does, the names
+	// win over the guess above: m_stadium_celling says Diffuse=stadium_celling,
+	// Diffuse_Detail=rust_detail, and the rust is what colours the metal sheets.
+	for tag in head.tags {
+		switch tag_name(pkg, tag) {
+		case "TextureParameterValues":
+			params := read_material_parameters(pkg, tag, context.temp_allocator)
+			for param in params {
+				if param.texture == "" || param.texture == "None" {
+					continue
+				}
+				lower := strings.to_lower(param.name, context.temp_allocator)
+				switch {
+				case strings.contains(lower, "detail") && !strings.contains(lower, "normal"):
+					info.detail_name = param.texture
+					info.has_detail = true
+				case strings.contains(lower, "normal") || strings.contains(lower, "bump"):
+					info.bump_name = param.texture
+					info.has_bump = true
+				case lower == "diffuse" || lower == "diffuse_texture" || lower == "basetexture" || lower == "base":
+					info.texture_name = param.texture
+					info.has_texture = true
+				}
+			}
+		case "VectorParameterValues":
+			params := read_material_parameters(pkg, tag, context.temp_allocator)
+			for param in params {
+				if strings.to_lower(param.name, context.temp_allocator) == "detail_tiling" && param.color[0] > 0 {
+					info.detail_scale = param.color[0]
+				}
+			}
+		}
+	}
+	if info.has_detail && info.detail_scale == 0 {
+		info.detail_scale = 1
+	}
 	return
 }
 
 // is_diffuse_candidate reports whether a texture name may serve as $basetexture.
 is_diffuse_candidate :: proc(name: string) -> bool {
-	return !looks_like_normal(name) && !looks_like_mask(name)
+	return !looks_like_normal(name) && !looks_like_mask(name) && !looks_like_auxiliary(name)
+}
+
+// looks_like_auxiliary: textures a UE3 material blends over or around the
+// diffuse. As $basetexture they paint the surface with their own pattern:
+// sand_detail made the arena01 floor black and speckled, rust_detail made the
+// metal sheets white, CUBE_* are reflection cubemaps.
+looks_like_auxiliary :: proc(name: string) -> bool {
+	lower := strings.to_lower(name, context.temp_allocator)
+	if strings.has_prefix(lower, "cube_") || strings.has_suffix(lower, "_cube") {
+		return true
+	}
+	auxiliary := [5]string{"detail", "noise", "fractal", "leaking", "cubemap"}
+	for word in auxiliary {
+		if strings.contains(lower, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// diffuse_score ranks a referenced texture as the material's $basetexture:
+// auxiliary maps lose to anything else, a diffuse suffix (_c, _cs, _ca, _d, _ds,
+// _da) wins, and among the rest the one sharing name tokens with the material.
+diffuse_score :: proc(material_name, texture_name: string) -> int {
+	lower := strings.to_lower(texture_name, context.temp_allocator)
+	score := 0
+	if looks_like_auxiliary(lower) {
+		score -= 100
+	}
+	diffuse_suffixes := [6]string{"_c", "_cs", "_ca", "_d", "_ds", "_da"}
+	for suffix in diffuse_suffixes {
+		if strings.has_suffix(lower, suffix) {
+			score += 10
+			break
+		}
+	}
+	mat_tokens := strings.split(strings.to_lower(material_name, context.temp_allocator), "_", context.temp_allocator)
+	tex_tokens := strings.split(lower, "_", context.temp_allocator)
+	for a in mat_tokens {
+		for b in tex_tokens {
+			if a == b && len(a) > 2 {
+				score += 1
+			}
+		}
+	}
+	return score
 }
 
 looks_like_mask :: proc(name: string) -> bool {
@@ -90,7 +233,8 @@ looks_like_mask :: proc(name: string) -> bool {
 
 looks_like_normal :: proc(name: string) -> bool {
 	lower := strings.to_lower(name)
-	normal_suffixes := [11]string{"_n", "_nm", "_norm", "_normal", "_bump", "_bumpmap", "_normalmap", "_nrm", "_nsp", "_ns", "_spec"}
+	// _na is a normal map with an alpha channel (T_fx_noise2_na: the violet tarps).
+	normal_suffixes := [12]string{"_n", "_na", "_nm", "_norm", "_normal", "_bump", "_bumpmap", "_normalmap", "_nrm", "_nsp", "_ns", "_spec"}
 	for suffix in normal_suffixes {
 		if strings.has_suffix(lower, suffix) {
 			return true
@@ -135,6 +279,11 @@ material_vmt_for :: proc(mat_name: string, info: Material_Texture) -> string {
 	fmt.sbprintf(&b, "\t\"$basetexture\" \"%s\"\n", info.texture_name)
 	if info.has_bump && shader == "VertexLitGeneric" {
 		fmt.sbprintf(&b, "\t\"$bumpmap\" \"%s\"\n", info.bump_name)
+	}
+	if info.has_detail {
+		// UE3 multiplies the detail into the diffuse; mode 8 is Source's plain
+		// multiply (mod2x, mode 0, doubles it and would whiten a pale detail).
+		fmt.sbprintf(&b, "\t\"$detail\" \"%s\"\n\t\"$detailscale\" \"%g\"\n\t\"$detailblendmode\" \"8\"\n", info.detail_name, info.detail_scale)
 	}
 	strings.write_string(&b, params)
 	strings.write_string(&b, "}\n")
