@@ -314,7 +314,7 @@ projection_origin :: proc(uv: ir.TexProjection, winding: []geom.Vec3) -> geom.Ve
 	uv_dot := geom.dot(uv.u, uv.v)
 	vv := geom.dot(uv.v, uv.v)
 	det := uu * vv - uv_dot * uv_dot
-	if abs(det) < geom.GEOM_EPSILON {
+	if abs(det) <= 1e-9 * uu * vv {
 		// Degenerate projection: fall back to a point on the polygon.
 		if len(winding) > 0 {
 			return winding[0]

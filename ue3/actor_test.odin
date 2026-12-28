@@ -233,3 +233,10 @@ test_read_light_actor :: proc(t: ^testing.T) {
 	testing.expect_value(t, info.light_color[2], u8(30)) // R
 	testing.expect_value(t, info.light_color[3], u8(255)) // A
 }
+
+@(test)
+test_a_material_index_past_the_tables_is_no_material :: proc(t: ^testing.T) {
+	pkg: Package
+	testing.expect_value(t, poly_material_name(&pkg, 125), "TOOLS/NODRAW")
+	testing.expect_value(t, poly_material_name(&pkg, -9), "TOOLS/NODRAW")
+}

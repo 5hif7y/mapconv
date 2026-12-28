@@ -48,3 +48,26 @@ test_a_side_without_polygon_does_not_cost_the_brush :: proc(t: ^testing.T) {
 	r := round_trip(&doc, .Unreal_T3D)
 	testing.expect(t, r.faces == 6 && r.lost + r.bad_planes + r.bad_textures == 0)
 }
+
+@(test)
+test_a_mapping_without_area_becomes_a_plain_one :: proc(t: ^testing.T) {
+	doc := slab()
+	d := diag.init()
+	wall := &doc.brushes[0].faces[4]
+	wall.uv = {u = wall.plane.normal, v = {0, 1, 0}, u_scale = 1, v_scale = 1}
+	kept := doc.brushes[0].faces[0].uv
+	mend_projections(&doc, &d)
+	testing.expect(t, abs(geom.dot(geom.cross(wall.uv.u, wall.uv.v), wall.plane.normal)) > 0.5)
+	testing.expect_value(t, doc.brushes[0].faces[0].uv, kept)
+}
+
+@(test)
+test_a_huge_texture_keeps_its_place_in_t3d :: proc(t: ^testing.T) {
+	doc := slab()
+	// The axes carry the scale: a texel covers 200 units.
+	for &face in doc.brushes[0].faces {
+		face.uv = {u = {0.005, 0, 0}, v = {0, 0.005, 0.004}, u_offset = 300, v_offset = -70, u_scale = 1, v_scale = 1}
+	}
+	r := round_trip(&doc, .Unreal_T3D)
+	testing.expect(t, r.faces == 6 && r.lost + r.bad_planes + r.bad_textures == 0)
+}

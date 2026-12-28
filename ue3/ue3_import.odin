@@ -245,7 +245,15 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 
 	doc.world.id = "1"
 	doc.world.class_name = "worldspawn"
-	if brushes == 0 {
+	if brushes == 0 && mesh_entities + light_entities + spawn_entities > 0 {
+		// Levels that stream into another hold only what is placed on it.
+		diag.warn(
+			&d,
+			"ue3.no-solids",
+			"the level has no solids of its own, only placed objects; it has to be joined with the level it streams into",
+			source_path,
+		)
+	} else if brushes == 0 {
 		diag.err(
 			&d,
 			"ue3.no-brush-geometry",
@@ -454,6 +462,10 @@ poly_material_names :: proc(pkg: ^Package, export_index: int, allocator := conte
 poly_material_name :: proc(pkg: ^Package, index: i32) -> string {
 	name := package_index_name(pkg, index)
 	if name == "" {
+		return "TOOLS/NODRAW"
+	}
+	// A few levels keep an index left over from a larger package.
+	if int(index) > len(pkg.exports) || -int(index) > len(pkg.imports) {
 		return "TOOLS/NODRAW"
 	}
 	class: string

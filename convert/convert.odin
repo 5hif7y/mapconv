@@ -480,6 +480,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 			close_world(&res.doc, low, high, &res.diagnostics)
 		}
 	}
+	if crossing {
+		mend_projections(&res.doc, &res.diagnostics)
+	}
 	fit_target(&res)
 
 	// 3b. Source model paths. UE3 mesh references carry "<package>/<mesh>"; the
@@ -1221,4 +1224,34 @@ close_world :: proc(doc: ^ir.Document, low, high: [3]f64, dg: ^diag.Diagnostics)
 	}
 	add_shell(doc, {low.x, low.y, low.z}, {high.x, high.y, high.z}, WALL)
 	diag.info(dg, "convert.world-closed", "solids that close the map became models, so six sky slabs around everything close it")
+}
+
+// mend_projections gives a plain mapping to sides whose texture has no area on them, because
+// one axis runs along the normal. Compilers write that on sides nobody draws, others refuse it.
+mend_projections :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	mended := 0
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			n := face.plane.normal
+			area := geom.cross(face.uv.u, face.uv.v)
+			if abs(geom.dot(area, n)) > 1e-4 * geom.length(face.uv.u) * geom.length(face.uv.v) {
+				continue
+			}
+			normalized := face.uv.normalized
+			switch {
+			case abs(n.z) >= max(abs(n.x), abs(n.y)):
+				face.uv = {u = {1, 0, 0}, v = {0, -1, 0}}
+			case abs(n.x) >= abs(n.y):
+				face.uv = {u = {0, 1, 0}, v = {0, 0, -1}}
+			case:
+				face.uv = {u = {1, 0, 0}, v = {0, 0, -1}}
+			}
+			scale := normalized ? f64(quake.NOMINAL_TEXTURE_SIZE) : 1
+			face.uv.u_scale, face.uv.v_scale, face.uv.normalized = scale, scale, normalized
+			mended += 1
+		}
+	}
+	if mended > 0 {
+		diag.info(dg, "convert.flat-mappings", fmt.aprintf("%d side(s) had a texture mapping without area on them, mostly hidden ones; they get a plain one", mended))
+	}
 }

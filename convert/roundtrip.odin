@@ -56,28 +56,28 @@ compare_solids :: proc(doc, back: ^ir.Document, r: ^quake.Round_Trip) {
 				continue
 			}
 			r.faces += 1
-			best, error := -1, f64(1e30)
+			// An author may repeat a plane with another texture: of the sides on the
+			// same plane, the closest texture is the one that was written for this.
+			best, error, texel_error := -1, f64(1e30), f64(1e30)
 			for &other, i in b.faces {
 				if geom.dot(other.plane.normal, face.plane.normal) < 0.99 {
 					continue
 				}
-				e := f64(0)
+				e, texel := f64(0), f64(0)
 				for corner in face.winding {
 					e = max(e, abs(geom.plane_distance(other.plane, corner)))
+					u0, v0 := ir.texel_at(face.uv, corner)
+					u1, v1 := ir.texel_at(other.uv, corner)
+					texel = max(texel, abs(u0 - u1), abs(v0 - v1))
 				}
-				if e < error {
-					best, error = i, e
+				near, near_before := e <= quake.PLANE_TOLERANCE, error <= quake.PLANE_TOLERANCE
+				if near && near_before ? texel < texel_error : e < error {
+					best, error, texel_error = i, e, texel
 				}
 			}
 			if best < 0 {
 				r.lost += 1
 				continue
-			}
-			texel_error := f64(0)
-			for corner in face.winding {
-				u0, v0 := ir.texel_at(face.uv, corner)
-				u1, v1 := ir.texel_at(b.faces[best].uv, corner)
-				texel_error = max(texel_error, abs(u0 - u1), abs(v0 - v1))
 			}
 			r.bad_planes += error > quake.PLANE_TOLERANCE ? 1 : 0
 			r.bad_textures += texel_error > quake.TEXEL_TOLERANCE || b.faces[best].material != face.material ? 1 : 0
