@@ -80,7 +80,7 @@ Leaf 0 is filler, all zeros.
 
 **Detail.** The compilers clear the content flag of detail (`0x8000000`), but the leaves still tell it.
 Only structural solids close a leaf (cluster -1), so a solid that is listed in a leaf with a cluster was
-detail. No solid of the 20 levels measured has the flag, and by the leaves detail is 8,389 to 9,460 of
+detail. No solid of the 24 levels measured has the flag, and by the leaves detail is 8,389 to 9,460 of
 15,033 to 19,650 solids in three levels of Enemy Territory, two thirds or more in two of Jedi Academy and
 few in Quake 3. mapconv reads it this way, for solid contents and not for skies.
 
