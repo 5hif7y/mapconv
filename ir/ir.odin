@@ -575,8 +575,8 @@ brush_planes :: proc(b: ^Brush) -> [dynamic]geom.Plane {
 	return planes
 }
 
-// brush_bounds derives the bounds from face windings, falling back to the plane
-// intersections when a face has no evaluated winding.
+// brush_bounds derives the bounds from face windings, falling back to the polygons
+// its planes give when no face has one.
 brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 	points := make([dynamic]geom.Vec3, 0, 16)
 	defer delete(points)
@@ -586,30 +586,17 @@ brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 		}
 	}
 	if len(points) == 0 {
-		// No evaluated geometry: intersect every triple of planes to keep the
-		// estimate independent from the face order.
+		// No evaluated geometry: every polygon follows from all the planes, whatever their order.
 		planes := brush_planes(b)
 		defer delete(planes)
 		max_dist := 0.0
-		for pl in planes {
-			max_dist = max(max_dist, abs(pl.dist))
-			for i in 0 ..< len(planes) {
-				for j in i + 1 ..< len(planes) {
-					for k in j + 1 ..< len(planes) {
-						if p, ok := plane_intersection(planes[i], planes[j], planes[k]); ok {
-							inside := true
-							for other in planes {
-								if geom.plane_distance(other, p) > 1 {
-									inside = false
-									break
-								}
-							}
-							if inside {
-								append(&points, p)
-							}
-						}
-					}
-				}
+		bounds := geom.Aabb{{-WORLD_EXTENT, -WORLD_EXTENT, -WORLD_EXTENT}, {WORLD_EXTENT, WORLD_EXTENT, WORLD_EXTENT}}
+		for plane, i in planes {
+			max_dist = max(max_dist, abs(plane.dist))
+			winding := geom.brush_face_winding(planes[:], i, bounds)
+			defer delete(winding)
+			if len(winding) >= 3 {
+				append(&points, ..winding[:])
 			}
 		}
 		if len(points) == 0 {
@@ -620,20 +607,6 @@ brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 		}
 	}
 	return geom.aabb_from_points(points[:])
-}
-
-plane_intersection :: proc(a, b, c: geom.Plane) -> (geom.Vec3, bool) {
-	bc := geom.cross(b.normal, c.normal)
-	denom := geom.dot(a.normal, bc)
-	if abs(denom) < geom.GEOM_EPSILON {
-		return geom.VEC3_ZERO, false
-	}
-	ca := geom.cross(c.normal, a.normal)
-	ab := geom.cross(a.normal, b.normal)
-	return geom.div(
-		geom.add(geom.add(geom.mul(bc, a.dist), geom.mul(ca, b.dist)), geom.mul(ab, c.dist)),
-		denom,
-	), true
 }
 
 // property helpers -----------------------------------------------------------

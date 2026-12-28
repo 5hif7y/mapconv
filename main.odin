@@ -43,7 +43,7 @@ Options:
   --input <file>       map to read
   --output <file>      map to write (convert only)
   --from <format>      override the input format: vmf, bsp, t3d, ccmap
-  --to <format>        override the output format: vmf, t3d
+  --to <format>        override the output format: vmf, t3d, map, map220, doom3
   --profile <name>     entity mapping profile (default, source1-to-unreal3,
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr

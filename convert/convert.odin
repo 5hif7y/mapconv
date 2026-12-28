@@ -425,6 +425,10 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		apply_transform(&res.doc, transform, target_cs, &res.diagnostics)
 	}
 
+	if res.target_format != .Unreal_T3D {
+		split_concave(&res.doc, &res.diagnostics)
+	}
+
 	// 3a. Every family but Source and Unreal goes through Source's names.
 	source_engine, target_engine := engine_of(res.source_format), engine_of(res.target_format)
 	source_family, target_family := family_of(source_engine), family_of(target_engine)
