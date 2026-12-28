@@ -120,7 +120,7 @@ write_entity :: proc(w: ^Writer, e: ^ir.Entity, index: int) {
 	number := 0
 	for i in e.brushes {
 		fmt.sbprintf(&w.b, "// brush %d\n", number)
-		write_brush(w, &w.doc.brushes[i])
+		write_brush(w, &w.doc.brushes[i], index > 0 ? e.origin : geom.VEC3_ZERO)
 		number += 1
 	}
 	for i in e.patches {
@@ -168,7 +168,9 @@ value_text :: proc(p: ir.Property) -> string {
 	return ""
 }
 
-write_brush :: proc(w: ^Writer, b: ^ir.Brush) {
+// write_brush takes the origin of the entity: brushDef3 is written around it, every other
+// spelling in world coordinates.
+write_brush :: proc(w: ^Writer, b: ^ir.Brush, origin: geom.Vec3) {
 	if b.op != .Add {
 		w.csg += 1
 	}
@@ -180,7 +182,14 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush) {
 		strings.write_string(&w.b, "brushDef3\n{\n")
 	}
 	for &face in b.faces {
-		write_face(w, &face, b.detail)
+		if w.dialect != .Primitive3 || origin == geom.VEC3_ZERO {
+			write_face(w, &face, b.detail)
+			continue
+		}
+		local := face
+		local.plane.dist -= geom.dot(face.plane.normal, origin)
+		local.uv.u_offset, local.uv.v_offset = ir.texel_at(face.uv, origin)
+		write_face(w, &local, b.detail)
 	}
 	if w.dialect == .Primitive || w.dialect == .Primitive3 {
 		strings.write_string(&w.b, "}\n")

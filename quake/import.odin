@@ -157,6 +157,8 @@ report :: proc(im: ^Importer) {
 
 import_entity :: proc(im: ^Importer, first: bool) -> bool {
 	entity := ir.make_entity(fmt.aprintf("%d", len(im.doc.entities) + 1), "")
+	local := make([dynamic]int)
+	defer delete(local)
 	for {
 		if !next(&im.lex) {
 			return false
@@ -175,7 +177,15 @@ import_entity :: proc(im: ^Importer, first: bool) -> bool {
 		if !is(&im.lex, "{") {
 			return false
 		}
+		before := im.primitive3
 		import_primitive(im, &entity) or_return
+		if im.primitive3 > before && len(entity.brushes) > 0 {
+			append(&local, entity.brushes[len(entity.brushes) - 1])
+		}
+	}
+	if !first && len(local) > 0 {
+		// The planes of brushDef3 are relative to the entity; its patches are not.
+		ir.move_solids(im.doc, &ir.Entity{brushes = local}, entity.origin)
 	}
 	if entity.class_name == "" {
 		entity.class_name = first ? "worldspawn" : "unknown"

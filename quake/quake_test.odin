@@ -256,3 +256,41 @@ test_almost_level_floor_keeps_its_brush_primitive :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.bad_textures, 0)
 	testing.expect_value(t, r.bad_planes, 0)
 }
+
+@(test)
+test_entity_planes_of_brushdef3_are_around_its_origin :: proc(t: ^testing.T) {
+	SRC :: `Version 2
+{
+"classname" "worldspawn"
+}
+{
+"classname" "trigger_once"
+"origin" "1000 200 30"
+{
+ brushDef3
+ {
+  ( -1 0 0 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+  ( 1 0 0 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+  ( 0 -1 0 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+  ( 0 1 0 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+  ( 0 0 -1 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+  ( 0 0 1 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) ) "textures/common/trigonce" 0 0 0
+ }
+}
+}
+`
+	doc, _ := import_document(SRC, "")
+	points: [dynamic]geom.Vec3
+	for face in doc.brushes[0].faces {
+		append(&points, ..face.winding[:])
+	}
+	b := geom.aabb_from_points(points[:])
+	testing.expect(t, geom.approx_equal(b.min, {992, 192, 22}, 1e-6) && geom.approx_equal(b.max, {1008, 208, 38}, 1e-6))
+	// The file is written the same way, and the other spellings in world coordinates.
+	d := diag.init()
+	testing.expect(t, strings.contains(export_document(&doc, &d, .Doom3_MAP), "( 1 0 0 -8 ) ( ( 0.0625 0 0.25 ) ( 0 0.0625 0 ) )"))
+	for format in ([2]ir.Format{.Doom3_MAP, .Valve_220}) {
+		r := round_trip(&doc, format)
+		testing.expect(t, r.faces == 6 && r.bad_planes + r.bad_textures + r.lost == 0)
+	}
+}
