@@ -47,7 +47,7 @@ Options:
   --profile <name>     entity mapping profile (default, source1-to-unreal3,
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr
-  --models <dir>       write baked meshes as static props into this models directory
+  --models <dir>       write baked meshes as models here (Source props, .ase for map and doom3)
   --sizes <file>       texture sizes of the source game, from tools/texture_sizes.py
   --content <dir>      cooked content directory for mesh imports, or the game root
                        (or a _dir.vpk) whose VPKs resolve the materials: convert and

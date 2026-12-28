@@ -466,6 +466,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if opts.models && res.target_format == .Source_VMF {
 		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}
+	if opts.models && len(res.doc.meshes) > 0 && (res.target_format == .Quake3_MAP || res.target_format == .Doom3_MAP) {
+		res.models = meshes_to_ase(&res.doc, source_path, res.target_format, &res.diagnostics)
+	}
 	if opts.models && res.target_format == .Source_VMF {
 		low, high := world_bounds(&res.doc)
 		spare: []int
@@ -681,7 +684,7 @@ fit_target :: proc(res: ^Result) {
 		for mesh in doc.meshes {
 			triangles += len(mesh.indices) / 3
 		}
-		diag.warn(dg, "convert.meshes-not-written", fmt.aprintf("%d baked mesh(es) with %d triangles are not part of a text map and were left out; for Source, --models writes them as props", len(doc.meshes), triangles))
+		diag.warn(dg, "convert.meshes-not-written", fmt.aprintf("%d baked mesh(es) with %d triangles are not part of a text map and were left out; --models writes them as models for Source, id Tech 3 and Doom 3", len(doc.meshes), triangles))
 	}
 }
 

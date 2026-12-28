@@ -160,3 +160,38 @@ test_a_clip_curve_becomes_wedges :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+test_meshes_become_ase_models :: proc(t: ^testing.T) {
+	for target in ([2]ir.Format{.Quake3_MAP, .Doom3_MAP}) {
+		doc := ir.init_document(.CoD1_BSP, xform.id_tech_3())
+		append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Drawn, 0)))
+		append(&doc.world.meshes, ir.add_mesh(&doc, triangle(.Collision, 0)))
+		tree := ir.add_mesh(&doc, triangle(.Drawn, 0))
+		// Two copies of one size, turned a quarter; one twice as large.
+		for size, i in ([3]f64{1, 1, 2}) {
+			append(&doc.instances, ir.Instance{mesh = tree, rows = {{0, size, 0}, {-size, 0, 0}, {0, 0, size}}, origin = {f64(i) * 500, 0, 0}})
+		}
+		d := diag.init()
+		files := meshes_to_ase(&doc, "maps/Field.bsp", target, &d)
+		testing.expect_value(t, len(files), 4)
+		testing.expect_value(t, len(doc.entities), 5)
+		text := string(files[0].data)
+		testing.expect_value(t, files[0].path, "mapconv/field/mesh_0.ase")
+		testing.expect(t, strings.contains(text, "*BITMAP \"//base/textures/base/dirt.tga\""))
+		// Around the center, which is in front of the triangle.
+		testing.expect(t, strings.contains(text, "*MESH_VERTEX 1 42.666667 -21.333333 -1\n"))
+		testing.expect(t, strings.contains(text, "*MESH_TVERT 0 0 1 0\n"))
+		testing.expect(t, strings.contains(string(files[1].data), "textures/common/clip"))
+		if target == .Quake3_MAP {
+			testing.expect_value(t, doc.entities[0].class_name, "misc_model")
+			flags, _ := ir.property_string(doc.entities[1].props[:], "spawnflags")
+			testing.expect_value(t, flags, "2")
+			testing.expect_value(t, doc.entities[2].angles, geom.Vec3{0, 90, 0})
+		} else {
+			testing.expect_value(t, doc.entities[0].class_name, "func_static")
+			rotation, _ := ir.property_string(doc.entities[2].props[:], "rotation")
+			testing.expect_value(t, rotation, "0 1 0 -1 0 0 0 0 1")
+		}
+	}
+}
