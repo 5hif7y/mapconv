@@ -29,3 +29,15 @@ Tech 4 text and reads it back: 13513638 of 13513638 face comparisons agree (2026
 
 For Source, patches become displacements. Curves that close to a point are spread until
 every triangle has an area, because vbsp refuses the map otherwise.
+
+| `vbsp` (CSSO), 2026-12-28 | Compiled | Reported as a leak |
+| --- | ---: | ---: |
+| Quake 3 | 36 of 36 | 3 |
+| Enemy Territory | 5 of 6 | 0 |
+| RTCW | 47 of 47 | 12 |
+| Jedi Academy | 51 of 57 | 3 |
+| F.A.K.K. 2 | 30 of 30 | 10 |
+
+Converted with `--models` and `--sizes`. Two Jedi Academy maps need `-notjunc`. The seven that
+fail exceed a limit of Source: see [issue 4](https://github.com/5hif7y/mapconv/issues/4). No map
+has been opened in the game.

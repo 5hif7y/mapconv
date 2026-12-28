@@ -42,7 +42,7 @@ description, not from a measurement of ours.
 | `level`, `level.geom`, `level.cform` | every byte |
 | `level.spawn` not read | 1490336 bytes of class-specific state |
 
-The 14 levels under 45 MB were converted with `--models`, and CSSO's `vbsp` compiles all of
-them. The larger ones were read but not converted: some are wider than Source's 32768 units
-(the first level measures 1498 x 2417 metres, about 59000 x 95000 units), and a 57 MB level
-already takes 300 MB of models. No level has been opened in the game.
+The 14 levels under 45 MB and `testers_mp_railroad` were converted with `--models`, and CSSO's `vbsp` compiles all of them. 9 levels are wider than its 32768 units; the
+list with sizes is in [issue 3](https://github.com/5hif7y/mapconv/issues/3). Six more fit and
+were read but not compiled. A 57 MB level already takes 300 MB of models. No level has been
+opened in the game.

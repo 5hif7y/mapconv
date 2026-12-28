@@ -78,7 +78,8 @@ format's page under `docs/formats/`.
 4. **IBSP 59**: brushes like id Tech 3 in different records.
 5. **Doom 3** `.map` and `.proc`.
 6. **X-Ray**: the first family that is all meshes.
-7. **CoD4 and Black Ops zones**: they need a whole container reader first.
+7. **CoD4 and Black Ops zones**: next. The published structure tables come from GPL descriptions,
+   so mapconv locates the map assets in the unpacked zone and checks them by measurement.
 8. **Source 1 and UE3 gaps**: displacements, overlays, 3D skybox, terrain, sky domes.
 
 ## When a format is done

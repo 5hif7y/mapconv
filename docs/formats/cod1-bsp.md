@@ -26,16 +26,17 @@ to 240 KB of a map. Every other lump is checked against the ones it points at.
 - **The sun** is in worldspawn. `sundirection` aims at it, exactly as the light lump says in the
   nine maps compared. It becomes `light_environment`; the brightness is an estimate.
 
-Written as text and read back, the 61635 face comparisons of `mp_hurtgen` agree. The other maps
-were not compared.
+Written as text and read back, 4436170 of 4436172 face comparisons agree. The two others are one
+face of `carride`, off by 1.8 texels.
 
 ## To Source
 
-`mapconv convert --models <dir>` writes the meshes as static props with collision. CSSO's
-`vbsp` compiles 26 of the 49 maps, 6 of them only with `-notjunc` because they have too many
-T-junctions. 13 of the 26 leak, some because the original leaves entities outside the map.
-The other 23 are larger than Source allows: more than 65536 planes or brush sides
-once vbsp adds its own, or a world over 32768 units (`convert.world-too-large`). A map that fits
-but lies off center is moved (`convert.world-moved`). No map has been opened in the game.
+`mapconv convert --models <dir>` writes the meshes as static props with collision. When a map
+has more solids than Source holds, the small ones become props too, and six sky slabs close the
+map again. CSSO's `vbsp` compiles 36 of the 49 maps, 2 of them only with `-notjunc` because they
+have too many T-junctions; 13 of the 36 are reported as leaks. The other 13 are wider than
+Source's 32768 units (`convert.world-too-large`): see
+[issue 1](https://github.com/5hif7y/mapconv/issues/1). A map that fits but lies off center is
+moved (`convert.world-moved`). No map has been opened in the game.
 
 Placed `xmodel` props keep their place and a model path, but the models are not converted.
