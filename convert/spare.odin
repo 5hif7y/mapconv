@@ -14,7 +14,8 @@ import "../ir"
 
 BRUSH_BUDGET :: 7600
 SIDE_BUDGET :: 60000
-PLANE_BUDGET :: 56000
+// vbsp keeps up to a quarter more planes than stored_planes counts: 48000 became 59810 in one map.
+PLANE_BUDGET :: 44000
 
 Plane_Key :: [4]int
 
