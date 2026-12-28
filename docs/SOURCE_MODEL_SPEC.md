@@ -492,3 +492,17 @@ old scale; the script now deletes a model's files before compiling it).
   .phy held a falling physics block, as studiomdl's did (`tools/drop_probe.py`,
   docs/testing.md). A whole map built with `MODELS=mapconv` and the tangent
   sign in game are untested.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- Valve's Source SDK 2013 public headers (`studio.h`, `optimize.h`, `phyfile.h`), under the Source SDK
+  licence, not a free one.
+- The IVP compact surface structures. Which copy was read was not recorded.
+
+**Measured by mapconv.**
+
+- Every size, offset and count, by `tools/model_dump.py` on files written by `studiomdl`.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

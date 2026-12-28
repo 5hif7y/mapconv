@@ -100,3 +100,21 @@ sky slabs close the map again. No map has been opened in the game.
 ## Not known
 
 The fields marked above. They are skipped by size, and every file ends exactly where the last part does.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes, which name DOOM-3-BFG by id Software (GPL-3.0 with additional
+  terms) as the origin of the `.bproc` fields.
+
+**Measured by mapconv.**
+
+- That entity planes are relative and curves are not, the texture projection against the compiled drawing,
+  and that every `.bproc` ends where its last part does.
+
+**Further reading.** Not used to write the code.
+
+- *MAP (file format)*, idTech4 ModWiki, <https://modwiki.dhewm3.org/MAP_(file_format)>.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

@@ -275,7 +275,5 @@ Next, in rough order:
 
 MIT. See `LICENSE`.
 
-The BSP world reconstruction is an independent implementation written from the
-format description (leaf regions, plane sets, face clipping); ericw-tools'
-`bsputil --decompile` is prior art for the technique, not code this project
-copied. `docs/SOURCE_BSP_SPEC.md` records that and the format sources used.
+The code is this project's own. [docs/REFERENCES.md](docs/REFERENCES.md) names every source its format facts
+come from, with their licences, and the academic work behind the methods.

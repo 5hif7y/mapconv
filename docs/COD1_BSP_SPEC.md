@@ -138,3 +138,18 @@ lights there whose list does not begin with exactly one sun.
 ## Not known
 
 The packed table of lump 31, the third number of a curve and most fields of lights and grid.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes. They name as sources LibBSP (CC0), map-viewer-cod (MIT),
+  OpenIW2 (GPL-2.0) for the related formats of Call of Duty 2, and, for lump names, `cod2engine`, which
+  declares AGPL-3.0 and is **decompiled code** of Call of Duty 2.
+
+**Measured by mapconv.**
+
+- Lump order, record sizes and ranges on 49 maps, winding, the sum of the sides, the box sides, the
+  share of the collision vertices, and that the sun aims as worldspawn says.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

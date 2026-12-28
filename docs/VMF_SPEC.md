@@ -108,3 +108,20 @@ the format description above; redistributable with the project.
 
 `mapconv verify` writes a map, reads it back and compares each face at its corners. The results by
 source are in [CONVERSION_MATRIX.md](CONVERSION_MATRIX.md), and so are the maps `vbsp` compiled.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- ericw-tools (GPL-2.0-or-later), consulted for the order of the three points of a plane.
+
+**Measured by mapconv.**
+
+- That text written here is read back equal, and that `vbsp` compiles it. The origin of the other facts was
+  not recorded when the adapter was written.
+
+**Further reading.** Not used to write the code.
+
+- *MAP (file format)*, Valve Developer Community, <https://developer.valvesoftware.com/wiki/MAP_(file_format)>.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

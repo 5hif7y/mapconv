@@ -116,3 +116,23 @@ Compiled maps and brush primitives store repeats of a texture, not texels. Forma
 texels need its size: `tools/texture_sizes.py <game> <list>` writes one line per material, and
 `convert --sizes <list>` reads it. Without the list a texture counts as 128 x 128 and
 `convert.texture-size-unknown` says how many were guessed.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes, which name the map compiler of OpenMOHAA (GPL-2.0) for what no
+  file at hand shows, `terrainDef` among it.
+- ericw-tools (GPL-2.0-or-later), consulted for the order of the three points of a plane.
+
+**Measured by mapconv.**
+
+- The grammar, on 473 Call of Duty collision maps, one RTCW map and 60 Doom 3 BFG maps.
+- The face axes of brush primitives, against the drawing of three Doom 3 BFG maps.
+
+**Further reading.** Not used to write the code.
+
+- *MAP (file format)*, Valve Developer Community, <https://developer.valvesoftware.com/wiki/MAP_(file_format)>.
+- *MAP (file format)*, idTech4 ModWiki, <https://modwiki.dhewm3.org/MAP_(file_format)>.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

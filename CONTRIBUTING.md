@@ -32,6 +32,8 @@ whose engine has a compiler needs the first.
   it, the layout of the file, tables of fields (place, type, name, meaning), the order to walk it, axes,
   scale and units, odd cases found in real files, what goes to the IR and what is lost, how it was checked
   and with which numbers, and what is not known. A fact nobody checked is marked as such.
+  It ends with "References and provenance", which keeps apart the sources used, what was measured here and
+  further reading.
 - **Every real map read**, or the exact list of those that are not, with the reason.
 - **An `audit`** that attributes every byte of the file to a structure, or counts the ones it cannot.
 - **Tests** on small synthetic maps written for this repository, broken ones included.
@@ -41,8 +43,9 @@ whose engine has a compiler needs the first.
 ## Sources and data
 
 - mapconv is MIT. Do not copy or translate code, tables or text from engines, tools or documents
-  under another licence. Take the facts of a format, say them in your own words and check them
-  against real files. Leaked code is not a source.
+  under another licence. Take the facts of a format, say them in your own words, check them
+  against real files, and **name the source**, whatever its licence, in
+  [docs/REFERENCES.md](docs/REFERENCES.md). Leaked code is not a source.
 - No game data here, not even as a fixture: no maps, textures or models.
 - No personal paths, names or addresses in files or commit messages.
 

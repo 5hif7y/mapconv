@@ -73,16 +73,6 @@ Brush entities are different: their brushes are still in the brush lumps, so the
 are read as authored (planes, sides, texinfo) and attached to the entity through
 its model's leaves.
 
-## Sources and licensing
-
-- Struct layouts and lump ids: Valve's public Source SDK headers
-  (`public/bspfile.h`), used as a format reference.
-- Leaf-region reconstruction, plane filtering and face clipping: an independent
-  implementation written for this project. `ericw-tools`' `bsputil --decompile`
-  (GPL-2.0-or-later) is prior art for the technique and was consulted as a
-  description of the approach; no GPL code was copied.
-- Project licence: MIT (see `LICENSE`).
-
 ## Fidelity
 
 | Feature | Behaviour |
@@ -122,3 +112,24 @@ Cooking the `.ccmap` belongs to the Unreal tools.
 
 Displacements are counted and lose their shape (`bsp.displacements`); the VMF side already reads and
 writes them. The page describes what the converter uses; `mapconv audit` interprets the other lumps.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- Record layouts and lump numbers: Valve's Source SDK headers (`public/bspfile.h`, under the Source SDK
+  licence, not a free one).
+- ericw-tools, `bsputil --decompile` (GPL-2.0-or-later), consulted as a description of the technique.
+
+**Measured by mapconv.**
+
+- Record sizes, against the lump lengths; ranges, in `de_dust2`; every number of "Fidelity".
+
+**Further reading.** Not used to write the code.
+
+- *BSP (Source)*, Valve Developer Community, <https://developer.valvesoftware.com/wiki/BSP_(Source)>, based on
+  Rof's *The Source Engine BSP File Format* (2005).
+- IANA media type `model/vnd.valve.source.compiled-map`, <https://www.iana.org/assignments/media-types/model/vnd.valve.source.compiled-map>.
+  It states that the format has no official documentation.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

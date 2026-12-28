@@ -106,3 +106,17 @@ Numbers have six decimals, so a plane defined by a sliver can move by up to 0.1 
 
 By reading back only; see [CONVERSION_MATRIX.md](CONVERSION_MATRIX.md). No Unreal editor has opened
 the files written from the id Tech, GoldSrc, Call of Duty or X-Ray maps.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from this. The adapter follows the engine's text exporters,
+and nobody has reviewed whether some part comes closer to a translation than a list of facts should.
+
+- The text exporters of the Unreal Engine 3 source, the files named above. It is Epic Games' **proprietary
+  code**, not under a free licence.
+
+**Measured by mapconv.**
+
+- That text written here is read back equal, and the unit of 2 cm.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

@@ -114,3 +114,24 @@ The 14 levels under 45 MB and `testers_mp_railroad` were converted with `--model
 list with sizes is in [issue 3](https://github.com/5hif7y/mapconv/issues/3). Six more fit and
 were read but not compiled. A 57 MB level already takes 300 MB of models. No level has been
 opened in the game.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes. Their authority is the source of the X-Ray 1.0 engine and its
+  level compiler, as packaged in the public repository `ixray-team/ixray-1.0-stsoc`. That code belongs to GSC
+  Game World and is **not under a free licence**. Axes, units and the names of the chunks come from there.
+
+**Measured by mapconv.**
+
+- That the chunks of `level`, `level.geom` and `level.cform` account for every byte of 30 levels, which
+  way triangles face, and the steps of the texture coordinates.
+- The separator between shader and texture, `/`, read in the files; the notes had it wrong.
+
+**Further reading.** Not used to write the code.
+
+- *Anomaly Modding Book*, <https://anomaly-modding-book.netlify.app/docs/references/file-formats>. About a later
+  engine than this one.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

@@ -168,3 +168,23 @@ The rows about leaf 0, styles, contents, edge 0 and model origins were measured 
 
 Whether maps with more than 32767 planes or nodes exist: the reader takes the plane of a face
 as unsigned, but node children as signed.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes, which name ReHLDS (MIT, some files GPL-2.0-or-later) and
+  Xash3D FWGS (GPL-3.0) as the origin of the meanings. The size of the player's box comes from ReHLDS.
+
+**Measured by mapconv.**
+
+- Record sizes, contents in use, light sizes, padding and visibility runs, on 125 maps.
+- The scale, from the collision trees. The method that rebuilds the solids is this project's own, on
+  the BSP theory listed in [REFERENCES.md](REFERENCES.md).
+
+**Further reading.** Not used to write the code.
+
+- *BSP (GoldSrc)*, Valve Developer Community, <https://developer.valvesoftware.com/wiki/BSP_(GoldSrc)>.
+  Marked there as a stub.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

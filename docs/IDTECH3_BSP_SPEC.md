@@ -220,3 +220,23 @@ measured on 97 maps of the five games (2026-12-27). No exception but the triangl
 ## Not known
 
 The `u32` in the FAKK header, and version 42 of the same signature, which no file here uses.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- The maintainer's unpublished format notes, read before writing the reader and again for this page. They
+  give as the origin of names and meanings: ioquake3 (GPL-2.0-or-later), iortcw and ET: Legacy (GPL-3.0
+  with additional terms), the Jedi Academy source as published in `jk3src` (GPL-2.0), and for FAKK2 the
+  Ritual SDK (not a free licence) and OpenFAKK2 (GPL-2.0).
+
+**Measured by mapconv.**
+
+- Lump order and record sizes, by reading every map to the last byte, and every rule under "Checked".
+- The front of a curve, the pivot of entities and all counts.
+
+**Further reading.** Not used to write the code.
+
+- K. Proudfoot, *Unofficial Quake 3 Map Specs*, 2000, <http://www.mralligator.com/q3/>. Covers IBSP 46.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).
