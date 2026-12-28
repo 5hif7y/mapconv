@@ -127,7 +127,7 @@ pak_entry_data :: proc(data: []u8, entry: Pak_Entry, allocator := context.alloca
 	case 8:
 		buffer: bytes.Buffer
 		bytes.buffer_init_allocator(&buffer, 0, entry.uncomp_size, allocator)
-		err := zlib.inflate(input = raw, buf = &buffer, expected_output_size = entry.uncomp_size, raw = true)
+		err := zlib.inflate(raw, &buffer, raw = true, expected_output_size = entry.uncomp_size)
 		if err != nil {
 			return nil, false
 		}
@@ -235,7 +235,7 @@ verify_pakfile :: proc(data: []u8, offset, length: int) -> (report: Pak_Report) 
 			buffer: bytes.Buffer
 			bytes.buffer_init_allocator(&buffer, 0, entry.uncomp_size, context.allocator)
 			defer bytes.buffer_destroy(&buffer)
-			err := zlib.inflate(input = raw, buf = &buffer, expected_output_size = entry.uncomp_size, raw = true)
+			err := zlib.inflate(raw, &buffer, raw = true, expected_output_size = entry.uncomp_size)
 			if err != nil || len(buffer.buf) != entry.uncomp_size {
 				report.reason = fmt.aprintf("entry %.60s does not inflate to its declared size", entry.name)
 				return

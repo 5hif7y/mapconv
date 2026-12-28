@@ -17,6 +17,17 @@ vec3 :: proc(x, y, z: f64) -> Vec3 {
 	return {x, y, z}
 }
 
+// component reads x, y or z by number.
+component :: proc(v: Vec3, axis: int) -> f64 {
+	switch axis {
+	case 0:
+		return v.x
+	case 1:
+		return v.y
+	}
+	return v.z
+}
+
 VEC3_ZERO :: Vec3{0, 0, 0}
 VEC3_X :: Vec3{1, 0, 0}
 VEC3_Y :: Vec3{0, 1, 0}
@@ -203,9 +214,10 @@ orient_winding :: proc(w: []Vec3, normal: Vec3) {
 
 // base_winding returns a quad that covers a large part of `plane`; clipping it
 // against the other planes of a brush yields the actual face polygon.
-base_winding :: proc(plane: Plane, radius: f64) -> [dynamic]Vec3 {
+base_winding :: proc(plane: Plane, radius: f64, around := VEC3_ZERO) -> [dynamic]Vec3 {
 	u, v := plane_basis(plane.normal)
-	o := plane_origin(plane)
+	// The point of the plane closest to `around`.
+	o := sub(around, mul(plane.normal, plane_distance(plane, around)))
 	out := make([dynamic]Vec3, 0, 4)
 	append(&out, add(o, add(mul(u, -radius), mul(v, -radius))))
 	append(&out, add(o, add(mul(u, radius), mul(v, -radius))))
@@ -295,7 +307,7 @@ brush_face_winding :: proc(planes: []Plane, index: int, bounds: Aabb) -> [dynami
 	if index < 0 || index >= len(planes) {
 		return make([dynamic]Vec3, 0)
 	}
-	poly := base_winding(planes[index], radius)
+	poly := base_winding(planes[index], radius, aabb_center(bounds))
 	for plane, i in planes {
 		if i == index {
 			continue
@@ -344,4 +356,39 @@ f64_string :: proc(v: f64) -> string {
 
 vec3_string :: proc(v: Vec3, sep: string = " ") -> string {
 	return fmt.aprintf("%s%s%s%s%s", f64_string(v.x), sep, f64_string(v.y), sep, f64_string(v.z))
+}
+
+// map_points picks three points that give a face its plane back when a map compiler
+// reads them. Corners of the evaluated polygon are preferred, spread as wide as
+// possible: they are usually whole numbers, and wide triangles lose the least to
+// rounding. The first corners of a polygon can be collinear or almost the same point,
+// which vbsp refuses as "bad normal".
+map_points :: proc(winding: []Vec3, plane: Plane) -> [3]Vec3 {
+	n := len(winding)
+	best := 0.0
+	out: [3]Vec3
+	for i in 0 ..< n {
+		for j in i + 1 ..< n {
+			for k in j + 1 ..< n {
+				a, b, c := winding[i], winding[j], winding[k]
+				area := length(cross(sub(a, b), sub(c, b)))
+				if area > best * 1.001 + 1e-6 {
+					best = area
+					out = {a, b, c}
+				}
+			}
+		}
+	}
+	if best > 0.5 {
+		if found, ok := plane_from_points(out[0], out[1], out[2]); ok {
+			if dot(found.normal, plane.normal) < 0 {
+				out[0], out[2] = out[2], out[0]
+			}
+			return out
+		}
+	}
+	a, b, c := plane_points(plane)
+	// Unit-long arms would lose the direction in the rounding.
+	ARM :: 1024
+	return {add(b, mul(sub(a, b), ARM)), b, add(b, mul(sub(c, b), ARM))}
 }

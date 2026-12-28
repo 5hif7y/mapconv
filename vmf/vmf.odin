@@ -2,7 +2,7 @@
 // shared kv block tree: an importer into the canonical IR and an exporter back to
 // VMF text.
 //
-// Scope (see docs/formats/vmf.md): world/entity key-values, solids, sides, plane
+// Scope (see docs/VMF_SPEC.md): world/entity key-values, solids, sides, plane
 // definitions, texture projection axes, material references, editor blocks and
 // unknown properties. Displacements, overlays, instances and embedded data are
 // detected and reported instead of being silently dropped.

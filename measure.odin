@@ -11,6 +11,7 @@ package main
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -18,7 +19,12 @@ import "core:strings"
 
 import "bsp"
 import "diag"
+import "cod1bsp"
+import "d4proc"
+import "hlbsp"
+import "q3bsp"
 import "ue3"
+import "xray"
 
 // Schema is the version of the document. A reader that does not know it must refuse the
 // file rather than compare numbers whose meaning changed.
@@ -143,6 +149,45 @@ measure_one :: proc(path: string) -> Measure {
 	measure.bytes = i64(len(data))
 
 	if strings.has_suffix(path, ".bsp") || strings.has_suffix(path, ".BSP") {
+		if q3bsp.detect(data) != .None {
+			measure.format = strings.clone("bsp3")
+			audit := q3bsp.audit(data)
+			defer q3bsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
+		if hlbsp.detect(data) {
+			measure.format = strings.clone("bsp30")
+			audit := hlbsp.audit(data)
+			defer hlbsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
+		if cod1bsp.detect(data) {
+			measure.format = strings.clone("bsp59")
+			audit := cod1bsp.audit(data)
+			defer cod1bsp.audit_destroy(&audit)
+			measure.interpreted = audit.interpreted
+			measure.uninterpreted = measure.bytes - audit.interpreted
+			measure.lumps = i64(audit.lumps)
+			measure.lumps_refused = i64(len(audit.refused))
+			for reason in audit.refused {
+				fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			}
+			return measure
+		}
 		measure.format = strings.clone("bsp")
 		audit := bsp.audit_lumps(data)
 		// What the reader explains is the lump bytes it attributed, plus the header it
@@ -164,6 +209,41 @@ measure_one :: proc(path: string) -> Measure {
 		measure.lightmap_lumps = i64(audit.lightmap_tiled)
 		measure.luxels = audit.lightmap_luxels
 		bsp.audit_lumps_destroy(&audit)
+		return measure
+	}
+
+	if xray.is_level_file(filepath.base(path)) {
+		measure.format = strings.clone(filepath.base(path))
+		read, records, reason := xray.audit(filepath.base(path), data)
+		measure.interpreted = i64(read)
+		measure.uninterpreted = measure.bytes - i64(read)
+		measure.objects = i64(records)
+		if reason != "" {
+			fmt.eprintfln("audit: %s: %s", path, reason)
+		}
+		return measure
+	}
+
+	if strings.equal_fold(filepath.ext(path), ".bproc") {
+		measure.format = strings.clone("bproc")
+		arena: virtual.Arena
+		if virtual.arena_init_growing(&arena) != nil {
+			return measure
+		}
+		defer virtual.arena_destroy(&arena)
+		_, reason := d4proc.read(data, virtual.arena_allocator(&arena))
+		if reason != "" {
+			fmt.eprintfln("audit: %s: %s", filepath.base(path), reason)
+			measure.uninterpreted = measure.bytes
+		} else {
+			measure.interpreted = measure.bytes
+		}
+		return measure
+	}
+
+	if strings.equal_fold(filepath.ext(path), ".map") {
+		measure.format = strings.clone("map")
+		measure_map(data, &measure)
 		return measure
 	}
 
@@ -228,8 +308,12 @@ walk_corpus :: proc(dir: string, out: ^[dynamic]Measure) {
 			continue
 		}
 		extension := filepath.ext(path)
+		if xray.is_level_file(entry.name) {
+			append(out, measure_one(path))
+			continue
+		}
 		switch extension {
-		case ".bsp", ".BSP", ".ccmap", ".ccpk", ".u":
+		case ".bsp", ".BSP", ".map", ".bproc", ".ccmap", ".ccpk", ".u":
 			append(out, measure_one(path))
 		}
 	}

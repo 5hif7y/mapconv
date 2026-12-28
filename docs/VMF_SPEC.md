@@ -1,4 +1,4 @@
-# Source 1 VMF adapter
+# Source 1 editor maps (`.vmf`)
 
 The `vmf` package imports and exports the Valve Map Format text format targeted at
 Source 1 (format version 100). It is a real tokenizer plus block tree, not a line
@@ -35,6 +35,34 @@ The IR keeps windings counter-clockwise around their own normal, so the exporter
 emits the winding reversed (`w2, w1, w0`) and, when no winding exists, three
 points from `geom.plane_points`.
 
+## File
+
+```text
+file  = block*
+block = name "{" ( "key" "value" | block )* "}"
+```
+
+`//` starts a comment. The usual blocks are `versioninfo`, `visgroups`, `viewsettings`, `world`, one `entity`
+per entity, `cameras` and `cordon`. A `solid` lives in `world` or in an `entity` and has one `side` per plane.
+Points are `( x y z )`, in units of one inch, +Z up, right-handed.
+
+## Displacements
+
+A side with a `dispinfo` block is a grid of `2^power + 1` points per edge over a four-sided face.
+
+| Key or block | Holds |
+| --- | --- |
+| `power` | 1 to 4; `vbsp` takes 2 to 4 |
+| `startposition` | the corner where row 0 and column 0 are |
+| `elevation` | distance added along the normal of the face |
+| `normals`, `distances` | `row0`, `row1`...: a direction and a length for each point |
+| `offsets` | a vector added to each point |
+| `alphas` | the blend of two textures, 0 to 255 |
+
+It becomes `Face.grid`, and is written back as a direction and a distance. `offset_normals`,
+`triangle_tags` and `allowed_verts` are written with neutral values. One that does not fit a
+four-sided face is reported (`vmf.bad-displacement`).
+
 ## Texture axes
 
 ```text
@@ -50,7 +78,6 @@ T3D) are valid for the format: the engine divides by the scale.
 
 | Feature | Behaviour |
 | --- | --- |
-| displacements (`dispinfo`) | detected, preserved as an opaque brush block, reported |
 | overlays | they live in entity/`world` data; kept as unknown properties |
 | `func_instance` | entity preserved, instance not resolved |
 | entity I/O (`connections`) | preserved as an opaque extension |
@@ -76,3 +103,25 @@ from a BSP round-trips through this adapter unchanged.
 (brushes at `-64..64`), one `light`, one `info_player_start`, one material, a
 `skyname` and `visgroups`/`viewsettings` blocks. Provenance: written by hand from
 the format description above; redistributable with the project.
+
+## Checked
+
+`mapconv verify` writes a map, reads it back and compares each face at its corners. The results by
+source are in [CONVERSION_MATRIX.md](CONVERSION_MATRIX.md), and so are the maps `vbsp` compiled.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from these; no code was copied or translated from them.
+
+- ericw-tools (GPL-2.0-or-later), consulted for the order of the three points of a plane.
+
+**Measured by mapconv.**
+
+- That text written here is read back equal, and that `vbsp` compiles it. The origin of the other facts was
+  not recorded when the adapter was written.
+
+**Further reading.** Not used to write the code.
+
+- *MAP (file format)*, Valve Developer Community, <https://developer.valvesoftware.com/wiki/MAP_(file_format)>.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

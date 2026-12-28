@@ -3,7 +3,7 @@
 // UModel::Serialize (Engine/Src/UnModel.cpp) writes, in order: bounds, the
 // vector and point pools, the BSP nodes, the surfaces, the vertex pool, zones,
 // the UPolys reference, the leaf data and the render vertex buffer. The layout
-// is verified to the byte against real level models (docs/formats/ue3-package.md).
+// is verified to the byte against real level models (docs/UE3_PACKAGE_SPEC.md).
 //
 // Two serialization quirks matter:
 //   - Vectors/Points/Nodes/Verts use BulkSerialize: element size, count, data.

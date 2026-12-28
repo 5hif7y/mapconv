@@ -10,7 +10,7 @@
 //
 // The implementation is written for this project from the format description;
 // ericw-tools' `bsputil --decompile` is prior art for the technique (see
-// docs/formats/source-bsp.md for the sources).
+// docs/SOURCE_BSP_SPEC.md for the sources).
 package bsp
 
 import "core:math"
@@ -127,7 +127,7 @@ remove_redundant :: proc(planes: ^[dynamic]geom.Plane, model: Model) {
 	keep := make([]bool, len(planes^))
 	defer delete(keep)
 	for i in 0 ..< len(planes^) {
-		poly := geom.base_winding((planes^)[i], math.max(bounds_radius(bounds), 64))
+		poly := geom.base_winding((planes^)[i], math.max(bounds_radius(bounds), 64), geom.aabb_center(bounds))
 		alive := true
 		for j in 0 ..< len(planes^) {
 			if i == j {

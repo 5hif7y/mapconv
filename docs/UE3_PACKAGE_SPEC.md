@@ -376,32 +376,17 @@ pixel-format block.
 
 ## What is not implemented yet
 
-- **Native bodies of other classes.** `ULevel`, `UWorld` and `UModel` start
-  with native fields whose layout (BSP nodes/surfs/verts, actor arrays) is not
-  implemented yet; only the shared prelude and `UPolys` are read.
+- **Writing.** No package is written. The way into Unreal is `.t3d` ([T3D_SPEC.md](T3D_SPEC.md)) and the
+  engine's own cooker.
 - **Streamed texture mips.** Mips in a `.tfc` are not decoded; the cache file is
   not part of the map package. Inline mips are exported as DDS.
-- **Mesh assets and materials.** Actor transforms, mesh references and texture
-  images are read, but mesh geometry and material graphs are not converted; the
-  VMF keeps the Unreal asset names.
-- **BSP solids.** Node polygons are readable, but turning the node tree into
-  convex brushes (the way the Source decompiler does) is not implemented; only
-  `UPolys` brush volumes are converted today.
+- **Material graphs.** The converted map keeps the Unreal asset names.
+- **Terrain, foliage and sky domes** are read for the audit and not converted.
 - **Compressed chunks.** None of the map packages use them. The summary fields
   and the three codecs (`COMPRESS_ZLIB 1`, `COMPRESS_LZO 2`, `COMPRESS_LZX 4`)
   are surfaced, but payload decompression is not implemented.
 - **Versions above 576.** The conditional fields are parsed, but only 576/5 has
   game data behind it.
-
-## References
-
-- `Development/Src/Core/Src/UnLinker.cpp` — `FPackageFileSummary` operator,
-  `FObjectImport`, `FObjectExport`, `FCompressedChunk`, `FGenerationInfo`.
-- `Development/Src/Core/Src/UnName.cpp:983` — `FNameEntry` serialization.
-- `Development/Src/Core/Inc/UnObjVer.h` — version gates.
-- `Development/Src/Core/Inc/UnObjBas.h` — `EPackageFlags`.
-- Package `ue3` in this repository; tests in `ue3/ue3_test.odin` build a
-  synthetic 576/5 package byte by byte.
 
 ## StaticMesh geometry
 
@@ -507,3 +492,18 @@ Most textures keep a run of smaller mips inline. `dds_bytes` skips the streamed
 prefix and writes the DDS at the largest inline mip: EntryLevel goes from 29 to
 81 extracted textures of 90, at reduced resolution. There is no `.tfc` reader
 yet; if a cache appears, the offset/size above are all it needs.
+
+## References and provenance
+
+**Used.** Facts of the format were taken from this. The reader follows the engine's serializers field by field,
+and nobody has reviewed whether some part comes closer to a translation than a list of facts should.
+
+- The serialization code of the Unreal Engine 3 source, by Epic Games: **proprietary code**, not under a free
+  licence. Field names and the order of the fields come from it. Besides the files named on this page:
+  `UnLinker.cpp` (summary, imports, exports), `UnName.cpp` (names), `UnObjVer.h` (versions) and `UnObjBas.h` (flags).
+
+**Measured by mapconv.**
+
+- The layouts, byte by byte on the 218 maps of the game, as each section says.
+
+Works cited by several pages are in [REFERENCES.md](REFERENCES.md).

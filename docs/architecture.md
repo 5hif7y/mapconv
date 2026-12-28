@@ -20,6 +20,7 @@ format can convert to every other one through the same code path.
 | `profile` | entity/material mapping tables per game or engine | perform I/O or geometry work |
 | `kv` | Valve key/value block tree (VMF text, BSP entity lump) | interpret format semantics |
 | `vmf` | Valve Map Format importer, exporter | know about Unreal types |
+| `quake` | text `.map` of the Quake family: classic, Valve 220, brush primitives, id Tech 4 | resolve textures |
 | `bsp` | Source 1 BSP reader and world reconstruction (import only) | serialise BSP (there is no compiler here) |
 | `t3d` | T3D parser, importer, exporter | know about VMF or Source semantics |
 | `ue3` | UE3 cooked package reader: summary and name/import/export tables (`.ccmap`) | know about the IR, Source semantics or CSG |
@@ -66,6 +67,4 @@ on `geom`, `ir`, `diag` (and `xform` for their declared frames), `kv` is shared 
 
 The IR already carries what future adapters need without changing the pipeline:
 `Csg_Op`, `TexProjection`, entity extensions, opaque `Extension` blocks and
-resource references. GoldSrc `.map` and Valve 220 would become two more adapters
-(`ir.Format.Goldsrc_MAP`, `ir.Format.Valve_220` are reserved) with no change to
-`convert`.
+resource references. [PLAN-FAMILIAS.md](PLAN-FAMILIAS.md) lists the formats being added.

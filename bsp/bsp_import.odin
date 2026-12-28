@@ -93,6 +93,7 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 					append(&entity.brushes, ir.add_brush(&doc, brush))
 				}
 			}
+			ir.move_solids(&doc, &entity, origin)
 		}
 		append(&doc.entities, entity)
 	}

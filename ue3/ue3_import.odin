@@ -121,6 +121,7 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 	mesh_entities := 0
 	helper_meshes := 0
 	light_entities := 0
+	spawn_entities := 0
 	for e, i in pkg.exports {
 		if export_class_name(&pkg, e) != "Level" {
 			continue
@@ -141,6 +142,16 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 				continue
 			}
 			actors_total += 1
+			if info.mesh_name == "" && is_player_start_class(info.class_name) {
+				// Spawn points: PlayerStart and the game's team variants
+				// (CCTeamPlayerStart) collapse to one class; teams are assigned
+				// by the target (Source needs both T and CT spawns).
+				spawn := ir.make_entity("", "PlayerStart")
+				set_actor_transform(&spawn, info)
+				append(&doc.entities, spawn)
+				spawn_entities += 1
+				continue
+			}
 			if info.mesh_name == "" {
 				// Lights carry their colour and brightness instead of a mesh.
 				if info.has_brightness || info.has_light_color {
@@ -176,7 +187,8 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 			// models, and light shafts need sprites, not opaque cones).
 			mesh_lower := strings.to_lower(info.mesh_name)
 			if strings.contains(mesh_lower, "collision") || strings.contains(mesh_lower, "lightbeam") ||
-			   strings.contains(mesh_lower, "light_beam") || strings.contains(mesh_lower, "volume") {
+			   strings.contains(mesh_lower, "light_beam") || strings.contains(mesh_lower, "volume") ||
+			   is_sky_mesh(mesh_lower) {
 				helper_meshes += 1
 				continue
 			}
@@ -186,7 +198,9 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 			if owner == "" {
 				owner = map_name
 			}
-			ir.push_property(&entity.props, "staticmesh", fmt.aprintf("%s/%s", owner, info.mesh_name))
+			// The scale is baked into a model variant (see scale_suffix); Source 1
+			// props have no per-instance scale.
+			ir.push_property(&entity.props, "staticmesh", fmt.aprintf("%s/%s%s", owner, info.mesh_name, scale_suffix(info.scale, context.temp_allocator)))
 			append(&doc.entities, entity)
 			mesh_entities += 1
 		}
@@ -195,7 +209,7 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 		diag.info(
 			&d,
 			"ue3.helper-meshes",
-			fmt.aprintf("skipped %d collision/light-volume mesh(es)", helper_meshes),
+			fmt.aprintf("skipped %d collision/light-volume/sky mesh(es)", helper_meshes),
 			source_path,
 		)
 	}
@@ -205,9 +219,10 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 			&d,
 			"ue3.actors",
 			fmt.aprintf(
-				"created %d mesh and %d light entity(ies) from %d actor(s); other actors are skipped",
+				"created %d mesh, %d light and %d spawn entity(ies) from %d actor(s); other actors are skipped",
 				mesh_entities,
 				light_entities,
+				spawn_entities,
 				actors_total,
 			),
 			source_path,
@@ -230,7 +245,15 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 
 	doc.world.id = "1"
 	doc.world.class_name = "worldspawn"
-	if brushes == 0 {
+	if brushes == 0 && mesh_entities + light_entities + spawn_entities > 0 {
+		// Levels that stream into another hold only what is placed on it.
+		diag.warn(
+			&d,
+			"ue3.no-solids",
+			"the level has no solids of its own, only placed objects; it has to be joined with the level it streams into",
+			source_path,
+		)
+	} else if brushes == 0 {
 		diag.err(
 			&d,
 			"ue3.no-brush-geometry",
@@ -284,6 +307,12 @@ set_actor_transform :: proc(entity: ^ir.Entity, info: Actor_Info) {
 }
 
 // outer_is_level reports whether the export's outer is a Level export.
+// is_player_start_class: PlayerStart and game subclasses (CrimeCraft's
+// CCTeamPlayerStart). Cooked packages keep only the class name, not the chain.
+is_player_start_class :: proc(class_name: string) -> bool {
+	return strings.has_suffix(strings.to_lower(class_name, context.temp_allocator), "playerstart")
+}
+
 outer_is_level :: proc(pkg: ^Package, e: Export) -> bool {
 	if package_index_kind(e.outer_index) != .Export {
 		return false
@@ -435,6 +464,10 @@ poly_material_name :: proc(pkg: ^Package, index: i32) -> string {
 	if name == "" {
 		return "TOOLS/NODRAW"
 	}
+	// A few levels keep an index left over from a larger package.
+	if int(index) > len(pkg.exports) || -int(index) > len(pkg.imports) {
+		return "TOOLS/NODRAW"
+	}
 	class: string
 	switch package_index_kind(index) {
 	case .Export:
@@ -554,4 +587,19 @@ merge :: proc(dst: ^diag.Diagnostics, src: ^diag.Diagnostics) {
 		dst.counts[int(item.severity)] += 1
 	}
 	delete(src.items)
+}
+
+// is_sky_mesh reports a sky dome or sphere. UE3 draws it around the level with a
+// large DrawScale (S_sky_dome2 in arena01 has DrawScale 100; sky_city01_dome1 in
+// compound04 has 220 x 220 x 110). Unscaled it was an unlit black slab inside the
+// playable area; scaled it is a model far past the 16384-unit world limit. A
+// Source map gets its sky from the skybox shell and worldspawn's skyname instead.
+is_sky_mesh :: proc(mesh_lower: string) -> bool {
+	// sky_city01_dome1 has the sky prefix without the S_, and the dome without
+	// a sky_ right before it.
+	sky_named := strings.has_prefix(mesh_lower, "sky_")
+	return strings.has_prefix(mesh_lower, "s_sky_") || strings.contains(mesh_lower, "skydome") ||
+		strings.contains(mesh_lower, "sky_dome") || strings.contains(mesh_lower, "skysphere") ||
+		strings.contains(mesh_lower, "sky_sphere") ||
+		(sky_named && (strings.contains(mesh_lower, "dome") || strings.contains(mesh_lower, "sphere")))
 }

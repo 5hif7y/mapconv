@@ -41,10 +41,10 @@ failures.
 
 | Fixture | Contents | Provenance |
 | --- | --- | --- |
-| `tests/fixtures/source/cube.vmf` | 128-unit cube, `light`, `info_player_start`, one material, `skyname`, `visgroups`, `viewsettings` | authored for this repository from `docs/formats/vmf.md` |
-| `tests/fixtures/unreal/cube.t3d` | brush actor with six polygons (±128 units), `PointLight`, one material, `Flags=1` | authored for this repository from the UE3 exporter grammar in `docs/formats/t3d.md` |
+| `tests/fixtures/source/cube.vmf` | 128-unit cube, `light`, `info_player_start`, one material, `skyname`, `visgroups`, `viewsettings` | authored for this repository from `docs/VMF_SPEC.md` |
+| `tests/fixtures/unreal/cube.t3d` | brush actor with six polygons (±128 units), `PointLight`, one material, `Flags=1` | authored for this repository from the UE3 exporter grammar in `docs/T3D_SPEC.md` |
 | `examples/CSSO maps/**/*.bsp` | 76 real CS:S maps | used manually for BSP smoke tests (`mapconv inspect`/`convert`); not part of the test suite and not redistributed with the repository |
-| `examples/CrimeCraft maps/**/*.ccmap` | 218 real UE3 cooked packages | used manually for package smoke tests (`mapconv inspect`/`validate`); all 218 were checked while documenting the layout in `docs/formats/ue3-package.md`; not part of the test suite |
+| `examples/CrimeCraft maps/**/*.ccmap` | 218 real UE3 cooked packages | used manually for package smoke tests (`mapconv inspect`/`validate`); all 218 were checked while documenting the layout in `docs/UE3_PACKAGE_SPEC.md`; not part of the test suite |
 
 Both are redistributable with the project. Larger, game-specific fixtures should
 be added with provenance and redistribution permission recorded here.
@@ -238,3 +238,110 @@ Also fixed while measuring: `read_bmp` was returning rows bottom-up (BMP's usual
 the judge did not care about but which put every named region of interest in the wrong place),
 and the wait for a game window could outlive the subprocess timeout that wrapped it, so one
 hung PowerShell call ended a whole corpus run instead of one map's row.
+
+
+## Opening a converted map in Hammer
+
+`tools/hammer_check.py` checks that a converted VMF opens in the Source 1 editor
+of the CSSO install, without driving the mouse or needing focus:
+
+```text
+python -I tools/hammer_check.py --csso "<csso_2.0 root>" --vmf <root>/csso/maps/cc_arena01.vmf --out <dir>
+```
+
+It writes `win64/GameConfig.txt` with one "Source Offensive" configuration
+(GameDir `csso`, `csso.fgd`, the win64 compile tools; an older file without it is
+kept as `.bak`), starts `win64/hammer.exe` with the map, sends Map > Check for
+Problems as a `WM_COMMAND` found by walking the menu, reads the problem list box
+with `LB_GETTEXT`, and saves `<map>_hammer.json` plus `PrintWindow` captures
+before closing Hammer unsaved. Exit 0 means the map loaded; problems are listed,
+not fatal.
+
+Known limits: the Messages pane is an MFC view (`AfxFrameOrView140s`) with no
+text control, so its log only appears in the capture; the 2D views render black
+in a `PrintWindow` capture. With the stock CS:S configuration (GameDir
+`cstrike`) every converted texture is "invalid" and models show as error boxes,
+which is why the script writes its own configuration.
+
+Baseline, `cc_arena01`, 2026-11-22: loads in 13 s; the only problem was 228
+`Entity has unused keyvalue "angles"` on point lights, since dropped (see
+`docs/entity-mapping.md`, "Point lights have no angles").
+
+## Checking a compiled model: `tools/model_dump.py`
+
+```text
+python -I tools/model_dump.py <model.mdl> [--json]
+```
+
+Reads the `.mdl`, `.vvd`, `.vtx` and `.phy` of one model and checks the
+layouts written down in `docs/SOURCE_MODEL_SPEC.md`: struct sizes, offsets
+in range, counts and checksums that must agree between the four files, IVP
+edge pairing and the ledge/point-pool/tree order. Exit 0 when every check
+passes. It is the reference for a future writer of these files: a model
+mapconv writes itself must pass the same checks as one from studiomdl.
+Baseline, 2026-11-22: all 1094 models of `cc_City_Bau` and `cc_arena01` pass.
+
+`tools/model_compare.py <reference> <candidate>` (two `.mdl` files, or two
+directories paired by file name) compares what two models render: triangles
+with their winding, and per corner the normal, UV and tangent. Vertex order,
+welding and triangle order are ignored; positions match within 0.01. It is
+how `mapconv model` is checked against studiomdl (see
+`docs/SOURCE_MODEL_SPEC.md`, "Writing the files").
+
+`tools/phy_compare.py <reference> <candidate>` (two `.phy`, or two directories)
+compares collisions: a piece counts as covered when its centroid lies inside a
+piece of the other file (within 5 mm), in both directions, plus the volume
+ratio and the mass centre. A reference piece left uncovered is a hole in the
+candidate; studiomdl's own files have pieces that are broken (hundreds of
+thousands of cubic inches, mass centres kilometres away), so an uncovered
+piece is looked at before it is called a hole.
+
+### Collision in game: `tools/drop_probe.py`
+
+    python -I tools/drop_probe.py --csso <csso root>
+
+The map runs the test by itself, so no key press and no window in front is
+needed. The probe map is `csso/maps/mapconv_probe.vmf`, a room with:
+
+- `models/mapconv/probe/box_studiomdl.mdl` at x = -160;
+- `box_mapconv.mdl` at x = 160;
+- the same cardboard box from both compilers, with its lid at z = 39.4.
+
+The tool adds the test to a copy of that map:
+
+- a cinderblock (`prop_physics`) 20 units above each box;
+- a world brush of the box's size, the control that a lid can hold a block;
+- a block over the bare floor, the control that a released block falls;
+- a trigger under each lid, which echoes `mapconv_drop_fell_<name>` through
+  `point_servercommand` when a block reaches it;
+- a quit at 25 s, so the map closes itself.
+
+The blocks spawn frozen and are released at 8 s. Released at spawn, they fall
+during the server's activation frames, before static props have collision.
+They then go through every box, studiomdl's included (measured 2026-11-23).
+
+Result on 2026-11-23: studiomdl's box, mapconv's box and the brush all held
+their block, and the floor control fell. Exit status: 0 when all hold, 1 when
+one falls through, 2 when the test itself failed.
+
+Two things the tool does not cover:
+
+- **Blocks that bounce off.** A block that slides off a lid to the floor
+  beside the box is not seen. The drop is short and centred, which makes this
+  unlikely.
+- **Players.** It tests physics objects, not players. Both read the same
+  vcollide.
+
+Approaches that failed:
+
+- **`game_smoke.py --after "exec <cfg>"`.** It appends console commands after
+  `+map` and needs no window focus. Measured 2026-11-22: the cfg runs before
+  the level loads, and `wait` does not hold it back (`wait 2400` with
+  `fps_max 60` still ran before "Network: IP"). So `jointeam` and
+  `getpos_exact` were unknown commands at that point.
+- **Keys** (`--keys`, F8 runs `csso/cfg/mapconv_probe.cfg`, F9 prints
+  `getpos_exact`). They need the game in front, which Windows refuses while
+  another window is there ("nofocus").
+
+compound04's spawn points are all reported invalid by the game ("Invalid
+terrorist spawnpoint"), which is why the probe uses its own map.

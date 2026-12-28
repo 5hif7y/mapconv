@@ -7,6 +7,7 @@
 package ue3
 
 import "core:fmt"
+import "core:strings"
 import "../diag"
 
 Actor_Info :: struct {
@@ -18,6 +19,9 @@ Actor_Info :: struct {
 	has_location: bool,
 	has_rotation: bool,
 	has_draw_scale: bool,
+	// scale is the mesh-local scale the engine draws with: DrawScale times
+	// DrawScale3D on the actor, times Scale and Scale3D on its component.
+	scale:          [3]f32,
 	// StaticMeshComponent or another component reference, when present.
 	component_index: i32,
 	has_component:   bool,
@@ -80,6 +84,14 @@ read_actor_info :: proc(
 			info.has_draw_scale = true
 		}
 	}
+	actor_scale3d := [3]f32{1, 1, 1}
+	if tag, ok := find_tag(pkg, head.tags, "DrawScale3D"); ok {
+		if value, ok2 := tag_vec3(pkg, tag); ok2 {
+			actor_scale3d = value
+		}
+	}
+	component_scale := f32(1)
+	component_scale3d := [3]f32{1, 1, 1}
 	for name in ([]string{"StaticMeshComponent", "BrushComponent", "LightComponent", "ParticleSystemComponent"}) {
 		if tag, ok := find_tag(pkg, head.tags, name); ok {
 			if value, ok2 := tag_i32(pkg, tag); ok2 && value != 0 {
@@ -106,6 +118,16 @@ read_actor_info :: proc(
 					}
 				}
 				read_light_properties(pkg, comp_head.tags[:], &info)
+				if tag, ok := find_tag(pkg, comp_head.tags, "Scale"); ok {
+					if value, ok2 := tag_f32(pkg, tag); ok2 {
+						component_scale *= value
+					}
+				}
+				if tag, ok := find_tag(pkg, comp_head.tags, "Scale3D"); ok {
+					if value, ok2 := tag_vec3(pkg, tag); ok2 {
+						component_scale3d = value
+					}
+				}
 			}
 		}
 	}
@@ -116,7 +138,40 @@ read_actor_info :: proc(
 	if !info.has_draw_scale {
 		info.draw_scale = 1
 	}
+	for axis in 0..<3 {
+		info.scale[axis] = info.draw_scale * actor_scale3d[axis] * component_scale * component_scale3d[axis]
+	}
 	return
+}
+
+// scale_is_identity reports a scale the converter can leave to the base model.
+scale_is_identity :: proc(scale: [3]f32) -> bool {
+	for v in scale {
+		if abs(v - 1) > 0.001 {
+			return false
+		}
+	}
+	return true
+}
+
+// scale_suffix names the model variant that bakes a scale in: "" for no scale,
+// "_s2" for a uniform 2, "_s1p05_1p05_0p5" per axis, "m" for a minus sign. The
+// name has no '.', which the VMF model rewrite reads as "already a file path".
+scale_suffix :: proc(scale: [3]f32, allocator := context.allocator) -> string {
+	if scale_is_identity(scale) {
+		return ""
+	}
+	part :: proc(v: f32) -> string {
+		rounded := f32(i64(v * 1000 + (v < 0 ? -0.5 : 0.5))) / 1000
+		text := fmt.tprintf("%g", rounded)
+		text, _ = strings.replace_all(text, ".", "p", context.temp_allocator)
+		text, _ = strings.replace_all(text, "-", "m", context.temp_allocator)
+		return text
+	}
+	if abs(scale[0] - scale[1]) < 0.001 && abs(scale[0] - scale[2]) < 0.001 {
+		return fmt.aprintf("_s%s", part(scale[0]), allocator = allocator)
+	}
+	return fmt.aprintf("_s%s_%s_%s", part(scale[0]), part(scale[1]), part(scale[2]), allocator = allocator)
 }
 
 // read_light_properties pulls Brightness and LightColor out of a tag list.

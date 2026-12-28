@@ -218,11 +218,11 @@ map_entity_properties :: proc(doc: ^ir.Document, prof: profile.Profile, target: 
 		}
 
 		if target == .Source_VMF && (has_light_radius || has_inner_cone || has_outer_cone) {
-			// Unreal stores the attenuation radius in centimetres and the cone
+			// Unreal stores the attenuation radius in its own units and the cone
 			// angles in radians; Source wants units and degrees.
-			CM_TO_UNITS :: 0.3937007874
+			UNREAL_TO_SOURCE_UNITS :: xform.SOURCE_UNITS_PER_METER / xform.UNREAL_3_UNITS_PER_METER
 			if has_light_radius && light_radius > 0 {
-				ir.push_property(&remaining, "_distance", fmt.aprintf("%.0f", light_radius * CM_TO_UNITS))
+				ir.push_property(&remaining, "_distance", fmt.aprintf("%.0f", light_radius * UNREAL_TO_SOURCE_UNITS))
 			}
 			if has_outer_cone && outer_cone > 0 {
 				ir.push_property(&remaining, "_cone", fmt.aprintf("%.1f", outer_cone * 180.0 / 3.141592653589793))
@@ -245,6 +245,29 @@ emit_source_angles :: proc(entity: ^ir.Entity, dg: ^diag.Diagnostics) {
 		entity.rotation.yaw,
 		entity.rotation.roll,
 	)
+	// A Source point light radiates in every direction and has no "angles"
+	// key: Hammer's Check for Problems lists each one as "Entity has unused
+	// keyvalue" (228 in cc_arena01). UE3 PointLight actors still carry a
+	// Rotation, so it is reported here and dropped; light_spot and
+	// light_environment keep it, it aims them. Recovering it: return before
+	// this branch, or read the converted values back from this diagnostic.
+	if strings.equal_fold(entity.class_name, "light") {
+		entity.has_rotation = false
+		entity.angles = geom.VEC3_ZERO
+		diag.info(
+			dg,
+			"convert.light-angles-dropped",
+			fmt.aprintf(
+				"point light has no angles key; Rotation=(Pitch=%d,Yaw=%d,Roll=%d) would be Source angles (%s)",
+				entity.rotation.pitch,
+				entity.rotation.yaw,
+				entity.rotation.roll,
+				geom.vec3_string(geom.vec3(pitch, yaw, roll)),
+			),
+			entity.id,
+		)
+		return
+	}
 	entity.angles = geom.vec3(pitch, yaw, roll)
 	entity.has_rotation = false
 	diag.info(

@@ -24,8 +24,22 @@ Format :: enum {
 	// Cooked Unreal Engine 3 package (.ccmap). Import to the IR is pending;
 	// the package tables are readable today (see package ue3).
 	UE3_Package,
-	Goldsrc_MAP,
+	// Text .map of the id Tech 3 family: classic or brush-primitive faces, curves.
+	Quake3_MAP,
+	// Text .map with Valve 220 texture axes (GoldSrc, and what q3map2 also reads).
 	Valve_220,
+	// Text .map of id Tech 4: brushDef3 planes and full material paths.
+	Doom3_MAP,
+	// Compiled id Tech 3 and relatives: IBSP 46 and 47, RBSP 1, FAKK 12. Import only.
+	Quake3_BSP,
+	// Compiled GoldSrc map, BSP 30. Import only.
+	GoldSrc_BSP,
+	// Compiled Call of Duty map, IBSP 59. Import only.
+	CoD1_BSP,
+	// Compiled drawing of a Doom 3 BFG map. Import only.
+	Doom3_PROC,
+	// Compiled S.T.A.L.K.E.R. level: a directory of files, named by its "level". Import only.
+	XRay_Level,
 }
 
 format_name :: proc(f: Format) -> string {
@@ -40,10 +54,22 @@ format_name :: proc(f: Format) -> string {
 		return "unreal3-t3d"
 	case .UE3_Package:
 		return "ue3-package"
-	case .Goldsrc_MAP:
-		return "goldsrc-map"
+	case .Quake3_MAP:
+		return "idtech3-map"
 	case .Valve_220:
 		return "valve220"
+	case .Doom3_MAP:
+		return "idtech4-map"
+	case .Quake3_BSP:
+		return "idtech3-bsp"
+	case .GoldSrc_BSP:
+		return "goldsrc-bsp"
+	case .CoD1_BSP:
+		return "cod1-bsp"
+	case .Doom3_PROC:
+		return "idtech4-proc"
+	case .XRay_Level:
+		return "xray-level"
 	}
 	return "unknown"
 }
@@ -121,6 +147,9 @@ Extension :: struct {
 
 Material :: struct {
 	name:       string,
+	// width and height of the texture in texels; 0 when the asset was not looked at.
+	width:      int,
+	height:     int,
 	extensions: [dynamic]Extension,
 }
 
@@ -151,10 +180,44 @@ TexProjection :: struct {
 	u_scale:  f64,
 	v_scale:  f64,
 	rotation: f64,
+	// normalized projections yield whole textures (1 = one repeat) instead of
+	// texels. Brush primitives and compiled id Tech maps store them, and turning
+	// one into texels needs the size of the texture (Material.width, height).
+	normalized: bool,
 }
 
 default_tex_projection :: proc() -> TexProjection {
 	return {u = geom.VEC3_X, v = geom.VEC3_Y, u_scale = 1, v_scale = 1}
+}
+
+// rescale_projection turns a projection from texels into whole textures or back.
+rescale_projection :: proc(uv: TexProjection, normalized: bool, width, height: int) -> TexProjection {
+	if uv.normalized == normalized {
+		return uv
+	}
+	out := uv
+	w, h := f64(width), f64(height)
+	us := uv.u_scale == 0 ? 1 : uv.u_scale
+	vs := uv.v_scale == 0 ? 1 : uv.v_scale
+	if normalized {
+		out.u_scale = us * w
+		out.v_scale = vs * h
+		out.u_offset /= w
+		out.v_offset /= h
+	} else {
+		// Texel axes read better as unit vectors with a scale.
+		lu, lv := geom.length(uv.u), geom.length(uv.v)
+		if lu > 0 && lv > 0 {
+			out.u = geom.div(uv.u, lu)
+			out.v = geom.div(uv.v, lv)
+			out.u_scale = us / (lu * w)
+			out.v_scale = vs / (lv * h)
+		}
+		out.u_offset *= w
+		out.v_offset *= h
+	}
+	out.normalized = normalized
+	return out
 }
 
 texel_at :: proc(p: TexProjection, point: geom.Vec3) -> (u, v: f64) {
@@ -170,6 +233,56 @@ Winding_Source :: enum {
 	Derived,
 }
 
+// Grid is a displaced face: (2^power + 1)^2 points over a quad. Row i runs from
+// base[0] to base[1] and column j from base[0] to base[3]; the front of the surface is
+// on the side of the face normal. Source calls it a displacement.
+Grid :: struct {
+	power:  int,
+	base:   [4]geom.Vec3,
+	points: [dynamic]geom.Vec3, // point (i, j) is points[i * (2^power + 1) + j]
+	alphas: [dynamic]f64, // blend between the two textures of the material, 0 to 255
+}
+
+grid_side :: proc(g: ^Grid) -> int {
+	return 1 << uint(g.power) + 1
+}
+
+// grid_base is where grid point (i, j) sits before being displaced.
+grid_base :: proc(g: ^Grid, i, j: int) -> geom.Vec3 {
+	steps := f64(int(1) << uint(g.power))
+	a := geom.lerp(g.base[0], g.base[1], f64(i) / steps)
+	b := geom.lerp(g.base[3], g.base[2], f64(i) / steps)
+	return geom.lerp(a, b, f64(j) / steps)
+}
+
+// make_grid lays an undisplaced grid over a four-sided face. `start` picks the corner
+// base[0]; the winding is counter-clockwise and the base clockwise.
+make_grid :: proc(winding: []geom.Vec3, start: geom.Vec3, power: int) -> (g: ^Grid, ok: bool) {
+	if len(winding) != 4 || power < 1 || power > 4 {
+		return nil, false
+	}
+	first := 0
+	for p, i in winding {
+		if geom.length_sq(geom.sub(p, start)) < geom.length_sq(geom.sub(winding[first], start)) {
+			first = i
+		}
+	}
+	g = new(Grid)
+	g.power = power
+	for i in 0 ..< 4 {
+		g.base[i] = winding[(first - i + 4) % 4]
+	}
+	n := grid_side(g)
+	g.points = make([dynamic]geom.Vec3, n * n)
+	g.alphas = make([dynamic]f64, n * n)
+	for i in 0 ..< n {
+		for j in 0 ..< n {
+			g.points[i * n + j] = grid_base(g, i, j)
+		}
+	}
+	return g, true
+}
+
 // Face is one planar side of a brush. `plane` is authored (or reconstructed
 // from authored data); `winding` is evaluated geometry and must never be the
 // only record of the face.
@@ -183,6 +296,8 @@ Face :: struct {
 	flags:           u32,
 	lightmap_scale:  f64,
 	smoothing_groups: int,
+	// grid is set on a displaced face; the brush then only carries it.
+	grid:            ^Grid,
 	props:           [dynamic]Property,
 	extensions:      [dynamic]Extension,
 }
@@ -190,9 +305,73 @@ Face :: struct {
 Brush :: struct {
 	id:         string,
 	op:         Csg_Op,
+	// detail brushes do not split the visibility tree (func_detail in Source, a
+	// content bit in id Tech 3).
+	detail:     bool,
 	faces:      [dynamic]Face,
 	props:      [dynamic]Property,
 	extensions: [dynamic]Extension,
+}
+
+// Patch_Point is one control point of a curved surface. `st` is normalised.
+Patch_Point :: struct {
+	position: geom.Vec3,
+	st:       [2]f64,
+}
+
+// Patch is a grid of biquadratic Bezier pieces, one per 3x3 points that start at an
+// even column and row; neighbours share their border. The control points are the
+// authored curve: evaluating them is the exporter's business.
+Patch :: struct {
+	id:           string,
+	width:        int, // odd, 3 or more
+	height:       int, // odd, 3 or more
+	points:       [dynamic]Patch_Point, // point (x, y) is points[y * width + x]
+	material:     string,
+	// subdivisions is the segment count per piece the source fixes (patchDef3);
+	// 0 leaves it to the reader.
+	subdivisions: [2]int,
+	props:        [dynamic]Property,
+}
+
+Mesh_Role :: enum {
+	// Both is a mesh the player sees and collides with.
+	Both,
+	Drawn,
+	Collision,
+}
+
+Mesh_Vertex :: struct {
+	position: geom.Vec3,
+	normal:   geom.Vec3,
+	st:       [2]f64, // normalised texture coordinate
+	color:    [4]u8,
+}
+
+Mesh_Section :: struct {
+	material:    string,
+	first_index: int,
+	index_count: int,
+}
+
+// Mesh is a set of triangles the source stores as triangles: a baked model, a level
+// with no solids. It can be open, so it has no inside and never becomes a brush by
+// itself. Triangles are counter-clockwise seen from the front, like face windings.
+Mesh :: struct {
+	id:       string,
+	role:     Mesh_Role,
+	vertices: [dynamic]Mesh_Vertex,
+	indices:  [dynamic]u32,
+	sections: [dynamic]Mesh_Section,
+	props:    [dynamic]Property,
+}
+
+// Instance places a copy of a mesh: a hundred equal trees are one mesh and a hundred of
+// these. The rows say where x, y and z of the mesh go, size included.
+Instance :: struct {
+	mesh:   int,
+	rows:   [3]geom.Vec3,
+	origin: geom.Vec3,
 }
 
 Entity :: struct {
@@ -204,6 +383,8 @@ Entity :: struct {
 	has_rotation: bool,
 	props:       [dynamic]Property,
 	brushes:     [dynamic]int,
+	patches:     [dynamic]int,
+	meshes:      [dynamic]int,
 	children:    [dynamic]int,
 	parent:      int,
 	extensions:  [dynamic]Extension,
@@ -213,6 +394,10 @@ Document :: struct {
 	metadata:   Metadata,
 	cs:         xform.CoordinateSystem,
 	brushes:    [dynamic]Brush,
+	patches:    [dynamic]Patch,
+	meshes:     [dynamic]Mesh,
+	// instances belong to the world. A mesh they use is a model, not part of the level.
+	instances:  [dynamic]Instance,
 	world:      Entity,
 	entities:   [dynamic]Entity,
 	materials:  [dynamic]Material,
@@ -296,6 +481,91 @@ add_entity :: proc(d: ^Document, e: Entity) -> int {
 	return len(d.entities) - 1
 }
 
+add_patch :: proc(d: ^Document, p: Patch) -> int {
+	append(&d.patches, p)
+	return len(d.patches) - 1
+}
+
+add_mesh :: proc(d: ^Document, m: Mesh) -> int {
+	append(&d.meshes, m)
+	return len(d.meshes) - 1
+}
+
+// add_material records a material name once and returns its index.
+add_material :: proc(d: ^Document, known: ^map[string]int, name: string) -> int {
+	if index, ok := known[name]; ok {
+		return index
+	}
+	append(&d.materials, Material{name = name})
+	known[name] = len(d.materials) - 1
+	return len(d.materials) - 1
+}
+
+// instanced marks the meshes that are placed by instances.
+instanced :: proc(d: ^Document) -> []bool {
+	out := make([]bool, len(d.meshes))
+	for i in d.instances {
+		out[i.mesh] = true
+	}
+	return out
+}
+
+// move_solids shifts everything an entity owns, textures included. Compiled maps store
+// a model with an origin around that origin.
+move_solids :: proc(d: ^Document, e: ^Entity, by: geom.Vec3) {
+	if by == geom.VEC3_ZERO {
+		return
+	}
+	for i in e.brushes {
+		for &face in d.brushes[i].faces {
+			face.plane.dist += geom.dot(face.plane.normal, by)
+			for &p in face.winding {
+				p = geom.add(p, by)
+			}
+			u, v := texel_at(face.uv, by)
+			face.uv.u_offset = 2 * face.uv.u_offset - u
+			face.uv.v_offset = 2 * face.uv.v_offset - v
+			if face.grid != nil {
+				for &p in face.grid.base {
+					p = geom.add(p, by)
+				}
+				for &p in face.grid.points {
+					p = geom.add(p, by)
+				}
+			}
+		}
+	}
+	for i in e.patches {
+		for &p in d.patches[i].points {
+			p.position = geom.add(p.position, by)
+		}
+	}
+	for i in e.meshes {
+		for &v in d.meshes[i].vertices {
+			v.position = geom.add(v.position, by)
+		}
+	}
+}
+
+// WORLD_EXTENT bounds every map this toolkit reads (id Tech 4 allows 131072).
+WORLD_EXTENT :: 262144.0
+
+// derive_windings evaluates every face polygon from the brush planes and returns how
+// many faces do not survive the clipping (bevels, redundant planes).
+derive_windings :: proc(b: ^Brush) -> (clipped: int) {
+	planes := brush_planes(b)
+	defer delete(planes)
+	bounds := geom.Aabb{{-WORLD_EXTENT, -WORLD_EXTENT, -WORLD_EXTENT}, {WORLD_EXTENT, WORLD_EXTENT, WORLD_EXTENT}}
+	for &face, i in b.faces {
+		face.winding = geom.brush_face_winding(planes[:], i, bounds)
+		face.winding_source = .Derived
+		if len(face.winding) < 3 {
+			clipped += 1
+		}
+	}
+	return
+}
+
 // brush_planes returns the outward planes of a brush, one per face.
 brush_planes :: proc(b: ^Brush) -> [dynamic]geom.Plane {
 	planes := make([dynamic]geom.Plane, 0, len(b.faces))
@@ -305,8 +575,8 @@ brush_planes :: proc(b: ^Brush) -> [dynamic]geom.Plane {
 	return planes
 }
 
-// brush_bounds derives the bounds from face windings, falling back to the plane
-// intersections when a face has no evaluated winding.
+// brush_bounds derives the bounds from face windings, falling back to the polygons
+// its planes give when no face has one.
 brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 	points := make([dynamic]geom.Vec3, 0, 16)
 	defer delete(points)
@@ -316,30 +586,17 @@ brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 		}
 	}
 	if len(points) == 0 {
-		// No evaluated geometry: intersect every triple of planes to keep the
-		// estimate independent from the face order.
+		// No evaluated geometry: every polygon follows from all the planes, whatever their order.
 		planes := brush_planes(b)
 		defer delete(planes)
 		max_dist := 0.0
-		for pl in planes {
-			max_dist = max(max_dist, abs(pl.dist))
-			for i in 0 ..< len(planes) {
-				for j in i + 1 ..< len(planes) {
-					for k in j + 1 ..< len(planes) {
-						if p, ok := plane_intersection(planes[i], planes[j], planes[k]); ok {
-							inside := true
-							for other in planes {
-								if geom.plane_distance(other, p) > 1 {
-									inside = false
-									break
-								}
-							}
-							if inside {
-								append(&points, p)
-							}
-						}
-					}
-				}
+		bounds := geom.Aabb{{-WORLD_EXTENT, -WORLD_EXTENT, -WORLD_EXTENT}, {WORLD_EXTENT, WORLD_EXTENT, WORLD_EXTENT}}
+		for plane, i in planes {
+			max_dist = max(max_dist, abs(plane.dist))
+			winding := geom.brush_face_winding(planes[:], i, bounds)
+			defer delete(winding)
+			if len(winding) >= 3 {
+				append(&points, ..winding[:])
 			}
 		}
 		if len(points) == 0 {
@@ -350,20 +607,6 @@ brush_bounds :: proc(b: ^Brush, fallback_radius: f64 = 64) -> geom.Aabb {
 		}
 	}
 	return geom.aabb_from_points(points[:])
-}
-
-plane_intersection :: proc(a, b, c: geom.Plane) -> (geom.Vec3, bool) {
-	bc := geom.cross(b.normal, c.normal)
-	denom := geom.dot(a.normal, bc)
-	if abs(denom) < geom.GEOM_EPSILON {
-		return geom.VEC3_ZERO, false
-	}
-	ca := geom.cross(c.normal, a.normal)
-	ab := geom.cross(a.normal, b.normal)
-	return geom.div(
-		geom.add(geom.add(geom.mul(bc, a.dist), geom.mul(ca, b.dist)), geom.mul(ab, c.dist)),
-		denom,
-	), true
 }
 
 // property helpers -----------------------------------------------------------
@@ -450,6 +693,16 @@ document_bounds :: proc(d: ^Document) -> geom.Aabb {
 		a := brush_bounds(&b)
 		for c in geom.aabb_corners(a) {
 			append(&points, c)
+		}
+	}
+	for patch in d.patches {
+		for point in patch.points {
+			append(&points, point.position)
+		}
+	}
+	for mesh in d.meshes {
+		for vertex in mesh.vertices {
+			append(&points, vertex.position)
 		}
 	}
 	if len(points) == 0 {

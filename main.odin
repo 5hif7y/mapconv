@@ -6,6 +6,7 @@
 //   mapconv validate --input <file>
 //   mapconv extract  --input <file.ccmap> --output <dir>   (DDS + OBJ)
 //   mapconv audit    --input <file>                        byte coverage
+//   mapconv model    --input <file.qc> --output <models dir>  .mdl/.vvd/.vtx without studiomdl
 //
 // Exit codes: 0 success, 1 the conversion produced errors, 2 usage or I/O error.
 package main
@@ -34,6 +35,7 @@ Usage:
   mapconv validate --input <file> [--from <format>]
   mapconv extract  --input <file.ccmap|ccpk> --output <dir>   DDS textures + OBJ meshes
   mapconv audit    --input <file>                              byte coverage by class
+  mapconv model    --input <file.qc> --output <models dir>     compile an extracted static prop (.mdl/.vvd/.vtx/.phy)
   mapconv inventory --input <dir>                              what a tree is made of, group by group
   mapconv --version
 
@@ -41,10 +43,12 @@ Options:
   --input <file>       map to read
   --output <file>      map to write (convert only)
   --from <format>      override the input format: vmf, bsp, t3d, ccmap
-  --to <format>        override the output format: vmf, t3d
+  --to <format>        override the output format: vmf, t3d, map, map220, doom3
   --profile <name>     entity mapping profile (default, source1-to-unreal3,
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr
+  --models <dir>       write baked meshes as models here (Source props, .ase for map and doom3)
+  --sizes <file>       texture sizes of the source game, from tools/texture_sizes.py
   --content <dir>      cooked content directory for mesh imports, or the game root
                        (or a _dir.vpk) whose VPKs resolve the materials: convert and
                        extract write each material's texture as DDS next to the output
@@ -58,9 +62,13 @@ audit only:
 
 Supported formats:
   vmf   Source 1 Valve Map Format (text)
-  bsp   Source 1 compiled map (import only)
+  bsp   compiled map (import only): Source 1, id Tech 3 (Quake 3, RTCW, ET, Jedi
+        Academy, FAKK2), GoldSrc, Call of Duty; the signature decides
+  bproc Doom 3 BFG compiled drawing (import only)
+  level S.T.A.L.K.E.R. level, with its .geom, .cform and .spawn (import only)
   t3d   Unreal Engine 3 T3D text interchange
-  ccmap Unreal Engine 3 cooked package (inspect/validate only for now)
+  ccmap Unreal Engine 3 cooked package (import only)
+  map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)
 
 Bidirectional support is implemented for both; conversion is not lossless and
 every approximation is reported as a diagnostic.
@@ -75,6 +83,8 @@ Args :: struct {
 	profile:  string,
 	report:   string,
 	content:  string,
+	models:   string,
+	sizes:    string,
 	corpus:   string,
 	diff:     string,
 	quiet:    bool,
@@ -134,6 +144,8 @@ main :: proc() {
 		run_extract(args, text)
 	case "audit":
 		run_audit(args, text)
+	case "model":
+		run_model(args, text)
 	case:
 		fmt.eprintln(USAGE)
 		os.exit(2)
@@ -160,7 +172,7 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 		flag := argv[i]
 		need_value := proc(flag: string) -> bool {
 			switch flag {
-			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--corpus", "--diff":
+			case "--input", "--output", "--from", "--to", "--profile", "--report", "--content", "--models", "--sizes", "--corpus", "--diff":
 				return true
 			}
 			return false
@@ -195,6 +207,10 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 				args.profile = value
 			case "--report":
 				args.report = value
+			case "--sizes":
+				args.sizes = value
+			case "--models":
+				args.models = value
 			case "--content":
 				args.content = value
 			case "--corpus":
@@ -232,8 +248,8 @@ parse_args :: proc(argv: []string) -> (args: Args, ok: bool) {
 		fmt.eprintln("mapconv: --output is required for convert")
 		return args, false
 	}
-	if args.command == "extract" && args.output == "" {
-		fmt.eprintln("mapconv: --output is required for extract")
+	if (args.command == "extract" || args.command == "model") && args.output == "" {
+		fmt.eprintfln("mapconv: --output is required for %s", args.command)
 		return args, false
 	}
 	return args, true
@@ -249,6 +265,18 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .Source_BSP, true
 	case "t3d", "unreal", "unreal3", "ue3":
 		return .Unreal_T3D, true
+	case "map", "quake3", "idtech3":
+		return .Quake3_MAP, true
+	case "bsp3", "ibsp", "quake3-bsp":
+		return .Quake3_BSP, true
+	case "bsp59", "cod1-bsp":
+		return .CoD1_BSP, true
+	case "bsp30", "goldsrc-bsp":
+		return .GoldSrc_BSP, true
+	case "map220", "valve220", "goldsrc":
+		return .Valve_220, true
+	case "map4", "doom3", "idtech4":
+		return .Doom3_MAP, true
 	}
 	return .Unknown, false
 }
@@ -259,7 +287,7 @@ run_convert :: proc(args: Args, text: string) {
 		target = convert.format_from_extension(args.output)
 	}
 	if target == .Unknown {
-		fmt.eprintfln("mapconv: cannot tell the output format from %q; pass --to vmf|t3d", args.output)
+		fmt.eprintfln("mapconv: cannot tell the output format from %q; pass --to vmf|t3d|map|map220|doom3", args.output)
 		os.exit(2)
 	}
 
@@ -273,12 +301,23 @@ run_convert :: proc(args: Args, text: string) {
 		os.exit(2)
 	}
 
+	sizes: []u8
+	if args.sizes != "" {
+		list, read_err := os.read_entire_file(args.sizes, context.allocator)
+		if read_err != nil {
+			fmt.eprintfln("mapconv: cannot read %q", args.sizes)
+			os.exit(2)
+		}
+		sizes = list
+	}
 	options := convert.Options {
+		sizes            = string(sizes),
 		from             = args.from,
 		to               = target,
 		profile_name     = args.profile,
 		keep_source_ids  = true,
 		report_materials = args.materials,
+		models           = args.models != "",
 	}
 	result := convert.convert_text(text, args.input, options)
 
@@ -297,6 +336,20 @@ run_convert :: proc(args: Args, text: string) {
 		os.exit(2)
 	}
 	fmt.printfln("wrote %s (%d bytes)", args.output, len(result.output))
+
+	if len(result.models) > 0 {
+		bytes := 0
+		for file in result.models {
+			path, _ := filepath.join({args.models, file.path}, context.temp_allocator)
+			_ = os.make_directory_all(filepath.dir(path))
+			if os.write_entire_file(path, file.data) != nil {
+				fmt.eprintfln("mapconv: cannot write %q", path)
+				os.exit(2)
+			}
+			bytes += len(file.data)
+		}
+		fmt.printfln("wrote %d model files (%d bytes) under %s", len(result.models), bytes, args.models)
+	}
 
 	// Converting a Source map without its textures leaves every surface named but
 	// blank, so the textures travel next to the output whenever the caller says
@@ -630,6 +683,12 @@ run_audit_measure :: proc(args: Args) {
 	files := make([dynamic]Measure, 0, 64, context.allocator)
 	if args.corpus != "" {
 		walk_corpus(args.corpus, &files)
+		// The document is shared, so it names files from the corpus root down and never
+		// where the corpus sits on the machine that measured it.
+		for &file in files {
+			relative := strings.trim_prefix(file.path, args.corpus)
+			file.path = strings.clone(strings.trim_left(relative, "/\\"))
+		}
 		sort_measures(files[:])
 	} else {
 		append(&files, measure_one(args.input))
@@ -1070,6 +1129,18 @@ run_extract :: proc(args: Args, text: string) {
 		}
 	}
 
+	// Scaled placements: Source 1 props have no per-instance scale, so every
+	// (mesh, scale) pair an actor uses becomes its own model, named with
+	// ue3.scale_suffix exactly as the importer names the VMF reference.
+	// Referenced meshes are keyed "<package>/<mesh>", embedded ones "#<export>".
+	scale_variants := gather_scale_variants(&pkg)
+	defer {
+		for _, list in scale_variants {
+			delete(list)
+		}
+		delete(scale_variants)
+	}
+
 	// Referenced meshes: the map only stores imports; with --content, follow the
 	// import chain to the content package, then write OBJ (every LOD), an SMD and
 	// a QC for the LOD 0 so studiomdl can produce the .mdl the VMF references.
@@ -1139,7 +1210,8 @@ run_extract :: proc(args: Args, text: string) {
 				delete(smd_path)
 				delete(smd)
 				model_path := fmt.aprintf("mapconv/%s/%s.mdl", info.mesh_package, info.mesh_name)
-				qc := ue3.static_mesh_qc(model_path, fmt.aprintf("%s_L0.smd", info.mesh_name), "mapconv")
+				phys_name, pieces := write_collision_smd(&resolved.mesh, package_dir, info.mesh_name)
+				qc := ue3.static_mesh_qc(model_path, fmt.aprintf("%s_L0.smd", info.mesh_name), "mapconv", phys_name, pieces)
 				qc_path := fmt.aprintf("%s/%s.qc", package_dir, info.mesh_name)
 				if os.write_entire_file(qc_path, qc) == nil {
 					qc_files += 1
@@ -1147,6 +1219,11 @@ run_extract :: proc(args: Args, text: string) {
 				delete(qc_path)
 				delete(qc)
 				delete(model_path)
+				if list, ok := scale_variants[key]; ok {
+					n := write_scale_variants(&resolved.mesh, package_dir, info.mesh_package, info.mesh_name, list[:])
+					smd_files += n
+					qc_files += n
+				}
 				ue3.resolved_mesh_destroy(&resolved)
 				referenced_meshes += 1
 			}
@@ -1255,16 +1332,20 @@ run_extract :: proc(args: Args, text: string) {
 			if mat_name == "" {
 				continue
 			}
-			tex_name := mat_name
-			if section.material_ref > 0 {
-				if minfo, md := ue3.read_material_texture(&pkg, int(section.material_ref) - 1); !diag.has_errors(&md) && minfo.has_texture {
-					tex_name = minfo.texture_name
-				}
-			}
 			material_info := ue3.Material_Texture {
 				material_name = mat_name,
-				texture_name  = tex_name,
+				texture_name  = mat_name,
 				has_texture   = true,
+			}
+			if section.material_ref > 0 {
+				if minfo, md := ue3.read_material_texture(&pkg, int(section.material_ref) - 1); !diag.has_errors(&md) && minfo.has_texture {
+					material_info.texture_name = minfo.texture_name
+					// The detail layer carries the colour of some surfaces (the
+					// rust on arena01's metal sheets); dropping it leaves them white.
+					material_info.has_detail = minfo.has_detail
+					material_info.detail_name = minfo.detail_name
+					material_info.detail_scale = minfo.detail_scale
+				}
 			}
 			body := ue3.material_vmt_for(mat_name, material_info)
 			vmt_path := fmt.aprintf("%s/materials/mapconv/%s.vmt", args.output, mat_name)
@@ -1284,7 +1365,8 @@ run_extract :: proc(args: Args, text: string) {
 		delete(smd_path)
 		delete(smd)
 		model_path := fmt.aprintf("mapconv/%s/%s.mdl", map_stem, name)
-		qc := ue3.static_mesh_qc(model_path, fmt.aprintf("%s_L0.smd", name), "mapconv")
+		phys_name, pieces := write_collision_smd(&mesh, dir, name)
+		qc := ue3.static_mesh_qc(model_path, fmt.aprintf("%s_L0.smd", name), "mapconv", phys_name, pieces)
 		qc_path := fmt.aprintf("%s/%s.qc", dir, name)
 		if os.write_entire_file(qc_path, qc) == nil {
 			qc_files += 1
@@ -1292,6 +1374,11 @@ run_extract :: proc(args: Args, text: string) {
 		delete(qc_path)
 		delete(qc)
 		delete(model_path)
+		if list, ok := scale_variants[fmt.tprintf("#%d", i)]; ok {
+			n := write_scale_variants(&mesh, dir, map_stem, name, list[:])
+			smd_files += n
+			qc_files += n
+		}
 		ue3.static_mesh_destroy(&mesh)
 	}
 
@@ -1379,4 +1466,105 @@ is_nodraw :: proc(name: string) -> bool {
 		}
 	}
 	return false
+}
+
+// write_collision_smd writes <name>_phys.smd next to the reference SMD and returns
+// its file name and piece count ("" and 0 when no section of the mesh collides).
+write_collision_smd :: proc(mesh: ^ue3.Static_Mesh, dir, name: string) -> (file: string, pieces: int) {
+	smd, count, dropped := ue3.static_mesh_collision_smd(mesh, mesh_transform())
+	defer delete(smd)
+	if dropped > 0 {
+		fmt.eprintfln("warning: ue3.collision-budget: %s: %d smallest collision piece(s) left out to stay under studiomdl's limits", name, dropped)
+	}
+	if count == 0 {
+		return "", 0
+	}
+	file = fmt.aprintf("%s_phys.smd", name)
+	path := fmt.aprintf("%s/%s", dir, file)
+	defer delete(path)
+	if os.write_entire_file(path, smd) != nil {
+		return "", 0
+	}
+	return file, count
+}
+
+// gather_scale_variants lists, per mesh, the distinct non-identity scales the
+// level's actors draw it with.
+gather_scale_variants :: proc(pkg: ^ue3.Package) -> map[string][dynamic][3]f32 {
+	out := make(map[string][dynamic][3]f32)
+	for e, i in pkg.exports {
+		if ue3.export_class_name(pkg, e) != "Level" {
+			continue
+		}
+		level, level_d := ue3.read_level(pkg, i)
+		delete(level_d.items)
+		for actor in level.actors {
+			if ue3.package_index_kind(actor) != .Export {
+				continue
+			}
+			info, info_d := ue3.read_actor_info(pkg, int(actor) - 1)
+			failed := diag.has_errors(&info_d)
+			delete(info_d.items)
+			// Sky domes are skipped by the importer, so their (huge) variants would
+			// only cost studiomdl time: S_sky_dome2_s200 hangs on its collision.
+			if failed || info.mesh_name == "" || info.mesh_import == 0 || ue3.scale_is_identity(info.scale) ||
+			   ue3.is_sky_mesh(strings.to_lower(info.mesh_name, context.temp_allocator)) {
+				continue
+			}
+			key: string
+			if info.mesh_import < 0 {
+				key = fmt.aprintf("%s/%s", info.mesh_package, info.mesh_name)
+			} else {
+				key = fmt.aprintf("#%d", info.mesh_import - 1)
+			}
+			suffix := ue3.scale_suffix(info.scale, context.temp_allocator)
+			if key not_in out {
+				out[key] = make([dynamic][3]f32, 0, 2)
+			}
+			list := out[key]
+			known := false
+			for s in list {
+				if ue3.scale_suffix(s, context.temp_allocator) == suffix {
+					known = true
+					break
+				}
+			}
+			if !known {
+				append(&list, info.scale)
+			}
+			out[key] = list
+		}
+	}
+	return out
+}
+
+// write_scale_variants writes the SMD, collision SMD and QC of each scaled
+// variant of one mesh, next to the base model. It returns the QC count.
+write_scale_variants :: proc(mesh: ^ue3.Static_Mesh, dir, model_package, name: string, scales: [][3]f32) -> int {
+	written := 0
+	for scale in scales {
+		variant := fmt.aprintf("%s%s", name, ue3.scale_suffix(scale, context.temp_allocator))
+		defer delete(variant)
+		scaled := ue3.static_mesh_scaled(mesh, scale)
+		defer ue3.static_mesh_scaled_destroy(&scaled)
+		smd := ue3.static_mesh_smd(&scaled, 0, mesh_transform())
+		smd_path := fmt.aprintf("%s/%s_L0.smd", dir, variant)
+		ok := os.write_entire_file(smd_path, smd) == nil
+		delete(smd_path)
+		delete(smd)
+		if !ok {
+			continue
+		}
+		model_path := fmt.aprintf("mapconv/%s/%s.mdl", model_package, variant)
+		phys_name, pieces := write_collision_smd(&scaled, dir, variant)
+		qc := ue3.static_mesh_qc(model_path, fmt.aprintf("%s_L0.smd", variant), "mapconv", phys_name, pieces)
+		qc_path := fmt.aprintf("%s/%s.qc", dir, variant)
+		if os.write_entire_file(qc_path, qc) == nil {
+			written += 1
+		}
+		delete(qc_path)
+		delete(qc)
+		delete(model_path)
+	}
+	return written
 }

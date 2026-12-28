@@ -117,3 +117,19 @@ test_polygon_area_vector_matches_winding :: proc(t: ^testing.T) {
 	v := polygon_area_vector(w)
 	testing.expect(t, math.abs(v.z - 6) < 1e-9)
 }
+
+@(test)
+test_a_small_brush_far_away_has_all_its_polygons :: proc(t: ^testing.T) {
+	at := Vec3{9000, -7000, 3000}
+	planes := make([dynamic]Plane)
+	defer delete(planes)
+	for n in ([]Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+		append(&planes, Plane{n, dot(n, at) + 2})
+	}
+	bounds := Aabb{sub(at, {2, 2, 2}), add(at, {2, 2, 2})}
+	for i in 0 ..< len(planes) {
+		winding := brush_face_winding(planes[:], i, bounds)
+		defer delete(winding)
+		testing.expect_value(t, polygon_area(winding[:]), 16)
+	}
+}

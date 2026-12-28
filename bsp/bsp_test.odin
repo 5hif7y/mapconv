@@ -9,7 +9,7 @@ import "../ir"
 // The tests build a minimal but structurally valid Source BSP: one brush entity
 // with a cube brush made of six brush sides. World geometry is not exercised here
 // because it needs a full BSP tree; it is covered by the manual runs documented in
-// docs/formats/source-bsp.md.
+// docs/SOURCE_BSP_SPEC.md.
 
 Builder :: struct {
 	data:     [dynamic]u8,
@@ -949,4 +949,16 @@ test_a_gap_between_lumps_is_padding_only_when_it_is_zero :: proc(t: ^testing.T) 
 	// residue of a packer out of the interpretation.
 	content := []u8{0, 0x26, 0xFF, 0}
 	testing.expect_value(t, zero_run(content, 0, 3), i64(0))
+}
+
+// A region far from the world's origin, in a map whose box is not centered on it.
+@(test)
+test_a_region_far_from_the_origin_keeps_its_planes :: proc(t: ^testing.T) {
+	planes := make([dynamic]geom.Plane)
+	defer delete(planes)
+	for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+		append(&planes, geom.Plane{n, geom.dot(n, geom.Vec3{5000, 5000, 100}) + 32})
+	}
+	remove_redundant(&planes, Model{mins = {4800, 4800, 0}, maxs = {5200, 5200, 200}})
+	testing.expect_value(t, len(planes), 6)
 }

@@ -20,7 +20,9 @@ canonical_meters = to_canonical * (native_position / units_per_meter)
 | System | Handedness | Units per meter | `to_canonical` | Source |
 | --- | --- | --- | --- | --- |
 | `source1` | right | `1 / 0.0254` = 39.3700787 | identity | Source 1 unit = 1 inch |
-| `unreal3` | left | `100` | `diag(1, -1, 1)` | UE3 unit = 1 cm, +X forward, +Y right |
+| `unreal3` | left | `50` | `diag(1, -1, 1)` | UE3 unit = 2 cm (measured, see `xform.unreal_3`), +X forward, +Y right |
+| `goldsrc`, `idtech3`, `idtech4` | right | as `source1` | identity | same axes as Source. Measured in GoldSrc: its player box is 32 x 32 x 72, as in Source. Assumed in the other two |
+| `xray` | left | `1` | x, z, y | S.T.A.L.K.E.R.: 1 unit = 1 metre, +Y up, +Z north |
 
 `unreal3` mirrors Y when expressed in a right-handed frame, hence the reflection.
 
@@ -33,8 +35,8 @@ p_target = linear * p_source * scale,   linear = to.to_canonical^-1 * from.to_ca
                                         scale  = to.units_per_meter / from.units_per_meter
 ```
 
-Source -> Unreal therefore scales by `2.54` (1 inch = 2.54 cm) and mirrors Y.
-Unreal -> Source scales by `0.3937...` and mirrors Y again.
+Source -> Unreal therefore scales by `1.27` (1 inch = 2.54 cm) and mirrors Y.
+Unreal -> Source scales by `0.7874...` and mirrors Y again.
 
 `mirrored` is `det(linear) < 0`. It drives two behaviours:
 
