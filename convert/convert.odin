@@ -460,6 +460,19 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	}
 	if crossing && target_family != nil {
 		bring_logic_inside(&res.doc, &res.diagnostics)
+		if source_engine == .Unreal || len(res.doc.brushes) == 0 {
+			// These levels are not closed by solids, and every compiler here wants them so.
+			// Their worlds are larger than Source's, so the shell grows and nothing is dropped.
+			low, high := world_bounds(&res.doc)
+			half := SEAL_HALF
+			for v in ([]f64{low.x, low.y, low.z, high.x, high.y, high.z}) {
+				half = max(half, abs(v) < 1e9 ? abs(v) + 64 : 0)
+			}
+			for e in res.doc.entities {
+				half = max(half, abs(e.origin.x) + 64, abs(e.origin.y) + 64, abs(e.origin.z) + 64)
+			}
+			add_shell(&res.doc, {-half, -half, -half}, {half, half, half}, 1024)
+		}
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {

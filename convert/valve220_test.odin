@@ -109,3 +109,20 @@ test_a_wide_curve_is_cut_where_its_pieces_meet :: proc(t: ^testing.T) {
 	last := &doc.patches[doc.world.patches[2]]
 	testing.expect(t, last.width == 5 && last.points[0].position.x == 60 && last.points[4].position.x == 64)
 }
+
+@(test)
+test_an_unreal_level_is_closed_and_keeps_what_is_far :: proc(t: ^testing.T) {
+	SRC :: `Begin Map
+Begin Level
+Begin Actor Class=PointLight Name=Far
+Location=(X=40000.000000,Y=0.000000,Z=0.000000)
+End Actor
+End Level
+End Map
+`
+	res := convert_text(SRC, "x.t3d", {to = .Quake3_MAP})
+	testing.expect_value(t, len(res.doc.world.brushes), 6)
+	testing.expect_value(t, len(res.doc.entities), 1)
+	low, high := world_bounds(&res.doc)
+	testing.expect(t, high.x > res.doc.entities[0].origin.x && low.x < 0)
+}

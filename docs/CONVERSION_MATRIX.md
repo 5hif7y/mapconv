@@ -35,7 +35,7 @@ does not count as equal; the section below lists those.
 | Jedi Academy | **built** 51/57, read back 57/57 | read back 54/57 | **built** 54/57, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
 | Doom 3 BFG | **built** 59/60, read back 60/60 | **built** 17/31 so far, read back 60/60 | **built** 60/60, read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
 | Call of Duty | **built** 36/49, read back 49/49 | read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
-| Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 45/45 so far, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
+| Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 208/218, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
 | CoD 4, Black Ops | - | - | - | - | - | - | - | - |
 | S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | entities only 30 | entities only 30 | entities only 30 | untested | - | - |
 
@@ -56,6 +56,7 @@ does not count as equal; the section below lists those.
 | S.T.A.L.K.E.R. | Source 1 | 9 | wider than Source allows: [issue 3](https://github.com/5hif7y/mapconv/issues/3). Six more fit and were not compiled |
 | Jedi Academy, Enemy Territory, Doom 3 | Source 1 | 8 | limits of `vbsp`: [issue 4](https://github.com/5hif7y/mapconv/issues/4) |
 | Unreal 3 | all | 7 | sound and lobby sublevels with neither solids nor placed actors |
+| Unreal 3 | Quake 3 family | `Maxym_Alley`, `villyard`, `bank_geom` | `q3map2` had not finished after 170 seconds; in `bank_geom`, a concave solid of 1270 sides |
 | Unreal 3 | Unreal 3 | 12 | sides moved by up to 0.09 units, 2 units in `city05` |
 | Unreal 3 | all but Unreal 3 | 71 solids in 26 levels | concave brushes that do not close a volume keep their planes and lose their shape (`convert.concave-open`); 252 others are divided |
 | Enemy Territory, Jedi Academy | Quake 3 family | `oasis`, `duel8`, `ffa2`, `yavin1b` | `q3map2` had not finished after 170 seconds |
