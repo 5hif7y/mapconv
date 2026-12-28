@@ -1,7 +1,7 @@
 # Black Ops levels inside a zone (`.ff`, version 473)
 
 Package `codzone` reads them with the same code as [Call of Duty 4](COD4_ZONE_SPEC.md). This page only
-says what is different. Nothing here writes a zone, and the drawn world is not read.
+says what is different. Nothing here writes a zone.
 
 The file starts with `IWffu100`, `u32` 473 and a zlib stream. The inflated zone opens with nine `u32`
 instead of eleven. Pointers and the way to find the level are the same.
@@ -38,11 +38,33 @@ its vertices, `u32` pointer to them.
 **Partition, 20 bytes.** As in Call of Duty 4 up to offset 8, and then `i32` corner indices, `i32` first of
 them, `u32` borders.
 
+## The drawn world, 1084 bytes
+
+| Offset | Meaning | Offset | Meaning |
+| ---: | --- | ---: | --- |
+| 0, 4 | names of the level | 528, 532 | corners of the triangles, `u16` |
+| 8 | planes, count | 592, 596 | models |
+| 16, 924 | surfaces | 600, 612 | `vec3` mins and maxs |
+| 500, 504 | vertices | 628, 632 | materials |
+| 512, 516 | texture layers, in bytes | | |
+
+It is found by the inline pointers at 504, 516, 532, 596, 632 and 924. The corners come right behind the
+vertices and the texture layers. The vertex is that of Call of Duty 4. The rest is larger:
+
+- **Material:** 192 bytes, number of textures at 170, the pointer that is not null at 176. A name can be of
+  several layers: `*1n_2(wc/x:wc/y)` is `y` painted over `x`. The materials of the solids call it `*1n_2`.
+- **Model:** 60 bytes, `u32` at 52 how many surfaces, `u32` at 56 the first.
+- **Surface:** 80 bytes, first vertex at 28 with the counts and the first corner behind it, material at 48.
+
+**Sides.** A side does not say its material, so it looks among the drawn triangles that lie on it for one
+whose material has the same surface flags, and takes its name too. The contents do not serve: a side has
+those of its whole solid.
+
 ## To the IR and what is lost
 
-What is lost for Call of Duty 4 is lost here too. Besides, each side of a solid gets the first material
-of the level with the same surface flags and contents: it stops the same things and sounds the same, and
-may look different (`zone.sides-without-name`). The drawn world has the real names.
+What is lost for Call of Duty 4 is lost here too. Besides, a side that is not drawn gets the first
+material of the level with the same surface flags and contents (`zone.sides-without-name`). Of several
+layers only the lowest is kept (`zone.layered-textures`).
 
 ## Measured
 

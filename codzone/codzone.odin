@@ -1,5 +1,6 @@
 // Package codzone reads the level inside a compiled zone (`.ff`) of Call of Duty 4 (version 5)
-// or Black Ops (version 473): its solids, its collision triangles and its entities.
+// or Black Ops (version 473): its solids, its collision triangles, its entities and the
+// triangles it draws.
 //
 // A zone is the game's memory, deflated: thousands of records one behind the other, and
 // nothing says how long each is. The game walks them all in order. This reader goes straight
@@ -61,6 +62,7 @@ Layout :: struct {
 	tree:          [3]int,
 	// named: brushes say which material each side has. Without it they only say its flags.
 	named:         bool,
+	drawing:       ^Drawing_Layout,
 }
 
 STRIDE :: [Table]int {
@@ -121,6 +123,7 @@ LAYOUTS := [?]Layout {
 		entities = 164,
 		tree = {24, 26, 28},
 		named = true,
+		drawing = &DRAWING_COD4,
 	},
 	{
 		version = 473,
@@ -132,6 +135,7 @@ LAYOUTS := [?]Layout {
 		cluster_bytes = 160,
 		entities = 172,
 		tree = {12, 14, 28},
+		drawing = &DRAWING_BLACK_OPS,
 	},
 }
 

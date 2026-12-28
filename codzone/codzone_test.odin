@@ -129,3 +129,115 @@ test_a_zone_without_a_level_says_so :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, !detect(whole))
 }
+
+// drawn_level is the same level with what it draws: the side of the first solid at x = 0,
+// a triangle in the air above it, and a surface of the door. The names are made up too.
+@(private = "file")
+drawn_level :: proc() -> []u8 {
+	l := &DRAWING_COD4
+	b := make([dynamic]u8)
+	append(&b, 9, 9, 9)
+	at := len(b)
+	resize(&b, at + l.size)
+	put :: proc(b: ^[dynamic]u8, o: int, v: u32) {
+		b[o], b[o + 1], b[o + 2], b[o + 3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)
+	}
+	put(&b, at, 0x40000001)
+	for o in l.inline {
+		put(&b, at + o, INLINE)
+	}
+	put(&b, at + l.planes, 2)
+	put(&b, at + l.index_count, 9)
+	put(&b, at + l.surface_count, 3)
+	put(&b, at + l.vertex_count, 9)
+	put(&b, at + l.layer_bytes, 5)
+	put(&b, at + l.model_count, 2)
+	put(&b, at + l.material_count, 2)
+	for axis in 0 ..< 3 {
+		put(&b, at + l.mins + 4 * axis, transmute(u32)f32(-200))
+		put(&b, at + l.maxs + 4 * axis, transmute(u32)f32(200))
+	}
+	append(&b, "level\x00")
+	u16_to(&b, 0, 1, 2, 0, 1, 2, 0, 1, 2)
+	append(&b, 77, 77) // cells, lights: something of unknown length
+	for m in ([?][2]int{{2, 0}, {1, 2}}) { // models: two surfaces, one
+		start := len(b)
+		resize(&b, start + l.model_surfaces)
+		u16_to(&b, m[0], m[1])
+		resize(&b, start + l.model_size)
+	}
+	u32_to(&b, INLINE, 500, INLINE, 600) // the list of materials
+	for name in ([?]string{"wc/wall\x00", "*1n_2(wc/clip_player:wc/moss)\x00"}) {
+		start := len(b)
+		resize(&b, start + l.material_size)
+		put(&b, start, INLINE)
+		b[start + l.texture_count] = 1
+		put(&b, start + l.techniques, INLINE)
+		append(&b, name)
+		append(&b, 1, 2, 3)
+	}
+	corner :: proc(b: ^[dynamic]u8, x, y, z: f32) {
+		f32_to(b, x, y, z, 1)
+		append(b, 3, 2, 1, 255)
+		f32_to(b, y / 32, -z / 64, 0, 0)
+		append(b, 0, 127, 127, 63, 127, 127, 127, 63) // looks at -x
+	}
+	corner(&b, 0, 4, 60); corner(&b, 0, 4, 4); corner(&b, 0, 60, 4)
+	corner(&b, 0, 4, 160); corner(&b, 0, 4, 104); corner(&b, 0, 60, 104)
+	corner(&b, 0, 4, 60); corner(&b, 0, 4, 4); corner(&b, 0, 60, 4)
+	append(&b, 5, 5, 5, 5, 5, 8, 8, 8)
+	for i in 0 ..< 3 {
+		start := len(b)
+		u32_to(&b, 0, u32(3 * i)); u16_to(&b, 3, 1)
+		u32_to(&b, u32(3 * i), i == 2 ? 0x40005009 : 0x40005001)
+		resize(&b, start + l.surface_size)
+	}
+	append(&b, ..level())
+	return b[:]
+}
+
+@(test)
+test_sides_take_the_texture_of_what_is_drawn_on_them :: proc(t: ^testing.T) {
+	w, reason := read(drawn_level(), &LAYOUTS[0])
+	testing.expect_value(t, reason, "")
+	g, missing := find_drawing(&w)
+	testing.expect_value(t, missing, "")
+	testing.expect_value(t, g.materials[1], "*1n_2(wc/clip_player:wc/moss)")
+	doc := ir.init_document(.CoD_Zone, {})
+	d := diag.init()
+	build(&w, &doc, &d, "x.ff")
+	testing.expect(t, !diag.has_errors(&d))
+
+	mapped := 0
+	for face in doc.brushes[doc.world.brushes[0]].faces {
+		if _, unseen := ir.find_property(face.props[:], "map.hidden"); unseen {
+			continue
+		}
+		mapped += 1
+		testing.expect(t, face.plane.normal.x < -0.99)
+		u, v := ir.texel_at(face.uv, {0, 16, 32})
+		testing.expect(t, abs(u - 0.5) < 1e-6 && abs(v + 0.5) < 1e-6)
+	}
+	testing.expect_value(t, mapped, 1)
+
+	// The triangle in the air is a mesh. The one of the door is on the door.
+	air := 0
+	for mesh in doc.meshes {
+		if mesh.role != .Drawn {
+			continue
+		}
+		air += 1
+		testing.expect_value(t, mesh.sections[0].material, "wall")
+		testing.expect_value(t, mesh.vertices[0].color, [4]u8{1, 2, 3, 255})
+		testing.expect(t, mesh.vertices[0].position.z > 100)
+	}
+	testing.expect_value(t, air, 1)
+}
+
+@(test)
+test_names_of_drawn_materials :: proc(t: ^testing.T) {
+	testing.expect_value(t, base_material("wc/brick"), "brick")
+	testing.expect_value(t, base_material("*1n_2(wc/x:wc/y)"), "x")
+	testing.expect_value(t, solid_material("*1n_2(wc/x:wc/y)"), "*1n_2")
+	testing.expect_value(t, solid_material("wc/brick"), "brick")
+}

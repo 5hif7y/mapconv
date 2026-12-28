@@ -1,7 +1,8 @@
 # Call of Duty 4 levels inside a zone (`.ff`, version 5)
 
-Package `codzone` reads the level of a compiled zone of Call of Duty 4: solids, collision triangles
-and entities. Nothing here writes a zone. The drawn world, the textures and the models are not read.
+Package `codzone` reads the level of a compiled zone of Call of Duty 4: solids, collision triangles,
+entities, and the triangles it draws with the names of their textures. Nothing here writes a zone. The
+pixels of the textures and the placed models are not read.
 
 ## The file
 
@@ -74,11 +75,49 @@ The world's own leaf is not used: every brush and tree that no other model claim
 partition when there are no children. **Partition.** `u8` triangles, `u8` borders, `i32` at 4 first triangle.
 Several trees can lead to the same triangles, so each triangle is taken once.
 
+## The drawn world, 732 bytes
+
+| Offset | Meaning | Offset | Meaning |
+| ---: | --- | ---: | --- |
+| 0, 4 | names of the level | 336, 340 | models: count, pointer |
+| 8 | planes, count | 344, 356 | `vec3` mins and maxs |
+| 16, 20 | corners of the triangles, `u16`: count, pointer | 372, 376 | materials: count, pointer |
+| 24, 660 | surfaces: count, pointer | 60 | bytes of the texture layers |
+| 48, 52 | vertices: count, pointer | | |
+
+It is found like the collision world, by the inline pointers at 4, 20, 52, 340, 376 and 660. What hangs
+from it has pictures and trees among it, whose length this reader does not work out. So it looks for
+each table by what its records are like, and checks it against the counts:
+
+- **Corners:** right behind the record and the names that are inline.
+- **Materials:** a list of `u32` pointer and `u32` size for each, every pointer inline, with the first
+  material right behind it. A material is 80 bytes, its name inline at 0, the number of textures in the
+  `u8` at 58, and the pointer at 64 not null; then comes its name, `wc/<texture>`. The next one is
+  somewhere behind.
+- **Models:** they end where the list of materials starts. 56 bytes each, `u16` at 48 how many surfaces,
+  `u16` at 50 the first. They are the models of the collision world, in the same order.
+- **Vertices:** 44 bytes each: `vec3` position, `f32` 1 or -1, `u8[4]` colour (blue, green, red, alpha),
+  `f32[2]` texture coordinate, 0 to 1 for one repeat, `f32[2]` in the baked light, `u8[4]` normal, each
+  axis `(byte - 127) / 127`, `u8[4]` tangent. The table is as many of them in a row, all inside the level.
+- **Surfaces:** 48 bytes each: `i32` at 4 first vertex, `u16` vertices, `u16` triangles, `i32` first corner,
+  `u32` at 16 material. Corners count from the first vertex. The material is a place in memory, that of
+  its slot in the list of materials: the lowest that any surface has is slot 0, and each slot is 8 bytes.
+
+Triangles are clockwise seen from the front.
+
+**Sides.** A side of a solid takes the texture coordinates of the drawn triangle that lies on it and has
+its material. The list of materials of the collision world has a name once for each content; all of them
+are the same one here. Drawn triangles that lie on no side are terrain, curves and trim, and become
+meshes.
+
 ## To the IR and what is lost
 
 | Loss | Code |
 | --- | --- |
-| the drawn world: textures have a default mapping, the terrain is the collision mesh | `zone.drawing-not-read` |
+| the drawn world, when it is not found: textures get a default mapping, the terrain is the collision mesh | `zone.drawing-not-read` |
+| texture coordinates that bend over a flat triangle | `zone.texture-not-affine` |
+| the upper layers of a surface that paints several textures | `zone.layered-textures` |
+| baked light | not reported |
 | placed models | `zone.models-left-out` |
 | solids of a model without an entity | `zone.unplaced-models` |
 | triangles in no tree | `zone.triangles-left-out` |

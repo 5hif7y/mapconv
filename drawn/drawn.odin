@@ -13,6 +13,7 @@ Mapping :: struct {
 	center: geom.Vec3, // a point inside the polygon, to match it with a side
 	plane:  geom.Plane,
 	area:   f64,
+	tag:    int, // whatever the caller wants to know of the polygon later
 }
 
 Mapping_Key :: struct {
@@ -53,7 +54,7 @@ key_of :: proc(material: int, p: geom.Plane) -> Mapping_Key {
 
 // add solves the texture projection of a flat polygon. Three corners give it; the others
 // say whether the texture really is flat on the polygon. False when it has no area.
-add :: proc(m: ^Mapper, material: int, corners: []Corner, indices: []int) -> bool {
+add :: proc(m: ^Mapper, material: int, corners: []Corner, indices: []int, tag := 0) -> bool {
 	best: [3]int
 	best_area := 0.0
 	for k := 0; k + 2 < len(indices); k += 3 {
@@ -90,6 +91,7 @@ add :: proc(m: ^Mapper, material: int, corners: []Corner, indices: []int) -> boo
 		center = geom.div(geom.add(geom.add(p0, p1), p2), 3),
 		plane = {normal, geom.dot(normal, p0)},
 		area = best_area,
+		tag = tag,
 	}
 	for c in corners {
 		su, sv := ir.texel_at(mapping.uv, c.position)
