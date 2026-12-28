@@ -630,7 +630,7 @@ center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 			continue
 		}
 		if high[axis] - low[axis] > 2 * SOURCE_HALF {
-			diag.warn(dg, "convert.world-too-large", fmt.aprintf("the map spans %.0f units on axis %d and Source's world has 32768; vbsp will refuse it", high[axis] - low[axis], axis))
+			diag.warn(dg, "convert.world-too-large", fmt.aprintf("the map spans %.0f x %.0f x %.0f units and Source's world has 32768 on each axis; vbsp refuses it or accepts a map that is out of bounds", high.x - low.x, high.y - low.y, high.z - low.z))
 			return
 		}
 		by[axis] = -math.round((low[axis] + high[axis]) / 2 / 64) * 64

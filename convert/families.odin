@@ -114,8 +114,11 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	}
 	if engine == .IdTech3 {
 		if n := walls_by_contents(doc); n > 0 {
-			diag.info(dg, "convert.invisible-walls", fmt.aprintf("%d invisible brush(es) stop only what their contents say", n))
+			diag.info(dg, "convert.invisible-walls", fmt.aprintf("%d invisible brush(es) stop only what their contents say, or are climbed on every side if one was a ladder", n))
 		}
+	}
+	if n := models_of_skip(doc); n > 0 {
+		diag.info(dg, "convert.skip-models", fmt.aprintf("%d moving object(s) made only of invisible brushes keep their shape as trigger or nodraw brushes", n))
 	}
 	if hidden > 0 {
 		diag.info(dg, "convert.hidden-sides", fmt.aprintf("%d brush side(s) the source map does not draw get the nodraw texture", hidden))
@@ -142,6 +145,10 @@ walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
 	next_brush: for &brush in doc.brushes {
 		value, known := ir.property_f64(brush.props[:], "map.contents")
 		contents := u32(i64(value))
+		if ladder_brush(&brush) {
+			changed += 1
+			continue
+		}
 		if !known || contents & SOLID != 0 {
 			continue
 		}
@@ -170,6 +177,58 @@ walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
 		}
 		for &face in brush.faces {
 			face.material = wall
+		}
+		changed += 1
+	}
+	return
+}
+
+// ladder_brush makes a whole invisible brush a ladder when one side is: vbsp stops at a
+// detail brush whose sides disagree on it ("Bad detail brush side").
+ladder_brush :: proc(brush: ^ir.Brush) -> bool {
+	LADDER :: "TOOLS/TOOLSINVISIBLELADDER"
+	ladders := 0
+	for face in brush.faces {
+		if !strings.has_prefix(face.material, "TOOLS/") {
+			return false
+		}
+		ladders += face.material == LADDER ? 1 : 0
+	}
+	if ladders == 0 || ladders == len(brush.faces) {
+		return false
+	}
+	for &face in brush.faces {
+		face.material = LADDER
+	}
+	return true
+}
+
+// models_of_skip repaints the entities whose brushes are all skip or hint. vbsp throws
+// those brushes away and then stops, because the entity has no model left ("has no head node").
+models_of_skip :: proc(doc: ^ir.Document) -> (changed: int) {
+	next_entity: for &entity in doc.entities {
+		if len(entity.brushes) == 0 {
+			continue
+		}
+		solid := false
+		for i in entity.brushes {
+			for face in doc.brushes[i].faces {
+				if face.material != "TOOLS/TOOLSSKIP" && face.material != "TOOLS/TOOLSHINT" {
+					continue next_entity
+				}
+			}
+			value, known := ir.property_f64(doc.brushes[i].props[:], "map.contents")
+			solid ||= !known || u32(i64(value)) & 0x1 != 0
+		}
+		trigger := strings.has_prefix(entity.class_name, "trigger_")
+		for i in entity.brushes {
+			for &face in doc.brushes[i].faces {
+				face.material = trigger ? "TOOLS/TOOLSTRIGGER" : "TOOLS/TOOLSNODRAW"
+			}
+		}
+		if _, set := ir.find_property(entity.props[:], "Solidity"); !solid && !set && entity.class_name == "func_brush" {
+			// 1: never solid.
+			ir.push_property(&entity.props, "Solidity", "1")
 		}
 		changed += 1
 	}

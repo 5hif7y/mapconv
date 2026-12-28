@@ -248,3 +248,43 @@ test_quake_entities_come_back_from_source :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, aimed)
 }
+
+@(test)
+test_a_model_made_of_skip_keeps_its_shape :: proc(t: ^testing.T) {
+	doc: ir.Document
+	context.allocator = context.temp_allocator
+	contents := [4]f64{0, 1, 0, 0}
+	for c in contents {
+		brush: ir.Brush
+		ir.push_property(&brush.props, "map.contents", c)
+		append(&brush.faces, ir.Face{material = "TOOLS/TOOLSSKIP"})
+		append(&doc.brushes, brush)
+	}
+	append(&doc.brushes[3].faces, ir.Face{material = "base/floor"})
+	for class, i in ([4]string{"func_brush", "func_brush", "trigger_once", "func_brush"}) {
+		entity := ir.Entity{class_name = class}
+		append(&entity.brushes, i)
+		append(&doc.entities, entity)
+	}
+	testing.expect_value(t, models_of_skip(&doc), 3)
+	testing.expect_value(t, doc.brushes[0].faces[0].material, "TOOLS/TOOLSNODRAW")
+	testing.expect_value(t, doc.brushes[2].faces[0].material, "TOOLS/TOOLSTRIGGER")
+	testing.expect_value(t, doc.brushes[3].faces[0].material, "TOOLS/TOOLSSKIP")
+	expect_key(t, &doc.entities[0], "Solidity", "1")
+	_, set := ir.find_property(doc.entities[1].props[:], "Solidity")
+	testing.expect(t, !set, "a solid one stays solid")
+}
+
+@(test)
+test_an_invisible_brush_with_a_ladder_side_is_all_ladder :: proc(t: ^testing.T) {
+	brush, wall: ir.Brush
+	defer delete(brush.faces)
+	defer delete(wall.faces)
+	append(&brush.faces, ir.Face{material = "TOOLS/TOOLSPLAYERCLIP"}, ir.Face{material = "TOOLS/TOOLSINVISIBLELADDER"})
+	append(&wall.faces, ir.Face{material = "base/wall"}, ir.Face{material = "TOOLS/TOOLSINVISIBLELADDER"})
+	testing.expect(t, ladder_brush(&brush))
+	testing.expect_value(t, brush.faces[0].material, "TOOLS/TOOLSINVISIBLELADDER")
+	testing.expect(t, !ladder_brush(&brush), "nothing left to do")
+	testing.expect(t, !ladder_brush(&wall), "a drawn wall keeps its sides")
+	testing.expect_value(t, wall.faces[0].material, "base/wall")
+}
