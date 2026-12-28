@@ -90,10 +90,12 @@ from it has pictures and trees among it, whose length this reader does not work 
 each table by what its records are like, and checks it against the counts:
 
 - **Corners:** right behind the record and the names that are inline.
-- **Materials:** a list of `u32` pointer and `u32` size for each, every pointer inline, with the first
+- **Materials:** a list of `u32` pointer and `u32` size for each, nearly all inline, with the first
   material right behind it. A material is 80 bytes, its name inline at 0, the number of textures in the
   `u8` at 58, and the pointer at 64 not null; then comes its name, `wc/<texture>`. The next one is
-  somewhere behind.
+  somewhere behind. One of another zone is an empty record whose name starts with a comma. A pointer that
+  is not inline is a material that something else loaded before: its name is not known
+  (`zone.materials-without-name`), and the surfaces that have it name that first place.
 - **Models:** they end where the list of materials starts. 56 bytes each, `u16` at 48 how many surfaces,
   `u16` at 50 the first. They are the models of the collision world, in the same order.
 - **Vertices:** 44 bytes each: `vec3` position, `f32` 1 or -1, `u8[4]` colour (blue, green, red, alpha),
@@ -125,8 +127,8 @@ meshes.
 
 ## Measured
 
-All 39 levels of the game, campaign and multiplayer, 2026-12-28: every one has one collision world,
-and all of them were read and converted to `.vmf`. `ac130` has 72,379 collision triangles and `airlift`
+All 43 levels of the game, campaign and multiplayer, 2026-12-28: every one has one collision world,
+and all of them were read and converted to `.vmf`. The drawn world was found in every one. `ac130` has 72,379 collision triangles and `airlift`
 32,739 solids. In `mp_shipment` each of the 2,689 sides touches the box of its brush.
 
 ## Not known

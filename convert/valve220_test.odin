@@ -124,7 +124,8 @@ End Map
 	testing.expect_value(t, len(res.doc.world.brushes), 6)
 	testing.expect_value(t, len(res.doc.entities), 1)
 	low, high := world_bounds(&res.doc)
-	testing.expect(t, high.x > res.doc.entities[0].origin.x && low.x < 0)
+	at := res.doc.entities[0].origin.x
+	testing.expect(t, high.x > at && low.x < at && high.x - low.x < 8192, "around the level and no larger than it needs")
 }
 
 @(test)

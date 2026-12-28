@@ -114,7 +114,9 @@ write_entity :: proc(w: ^Writer, e: ^ir.Entity, index: int) {
 		// Without it GoldSrc's compiler expects the classic faces and stops at the first one.
 		pair(w, "mapversion", "220")
 	}
-	if e.origin != geom.VEC3_ZERO || has_key(e.props[:], "origin") {
+	// 0 0 0 is where an entity without the key is. The compilers of Quake take it for one that
+	// has no place; dmap takes it at its word, and finds the entity outside of the level.
+	if e.origin != geom.VEC3_ZERO || w.format != .Doom3_MAP && has_key(e.props[:], "origin") {
 		pair(w, "origin", geom.vec3_string(e.origin))
 	}
 	// "angle" alone is kept: movers and spawn points read it as a direction.

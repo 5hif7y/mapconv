@@ -305,6 +305,29 @@ seal_world :: proc(doc: ^ir.Document, pad: f64) {
 	add_shell(doc, {-half, -half, -half}, {half, half, half}, pad)
 }
 
+// SHELL_ROOM is left between a level and the shell around it, for models whose size is not
+// known.
+SHELL_ROOM :: f64(1024)
+
+// content_box is the box a shell needs to hold the level. It is no larger than that:
+// compilers divide the empty space in blocks, and dmap runs out of stack with 27,000.
+content_box :: proc(doc: ^ir.Document) -> (low, high: geom.Vec3) {
+	l, h := world_bounds(doc)
+	if !(l.x <= h.x && abs(l.x) < 1e9) {
+		l, h = {}, {}
+		if len(doc.entities) > 0 {
+			o := doc.entities[0].origin
+			l, h = {o.x, o.y, o.z}, {o.x, o.y, o.z}
+		}
+	}
+	for e in doc.entities {
+		for v, axis in ([3]f64{e.origin.x, e.origin.y, e.origin.z}) {
+			l[axis], h[axis] = min(l[axis], v), max(h[axis], v)
+		}
+	}
+	return {l.x - SHELL_ROOM, l.y - SHELL_ROOM, l.z - SHELL_ROOM}, {h.x + SHELL_ROOM, h.y + SHELL_ROOM, h.z + SHELL_ROOM}
+}
+
 // add_shell builds the six slabs, `pad` thick, around the box from lo to hi.
 add_shell :: proc(doc: ^ir.Document, lo, hi: geom.Vec3, pad: f64) {
 	add_box :: proc(doc: ^ir.Document, a, b: geom.Vec3) {
@@ -476,15 +499,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		if source_engine == .Unreal || len(res.doc.brushes) == 0 {
 			// These levels are not closed by solids, and every compiler here wants them so.
 			// Their worlds are larger than Source's, so the shell grows and nothing is dropped.
-			low, high := world_bounds(&res.doc)
-			half := SEAL_HALF
-			for v in ([]f64{low.x, low.y, low.z, high.x, high.y, high.z}) {
-				half = max(half, abs(v) < 1e9 ? abs(v) + 64 : 0)
-			}
-			for e in res.doc.entities {
-				half = max(half, abs(e.origin.x) + 64, abs(e.origin.y) + 64, abs(e.origin.z) + 64)
-			}
-			add_shell(&res.doc, {-half, -half, -half}, {half, half, half}, 1024)
+			low, high := content_box(&res.doc)
+			add_shell(&res.doc, low, high, 1024)
 		}
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}

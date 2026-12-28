@@ -148,11 +148,11 @@ drawn_level :: proc() -> []u8 {
 	}
 	put(&b, at + l.planes, 2)
 	put(&b, at + l.index_count, 9)
-	put(&b, at + l.surface_count, 3)
+	put(&b, at + l.surface_count, 5)
 	put(&b, at + l.vertex_count, 9)
 	put(&b, at + l.layer_bytes, 5)
 	put(&b, at + l.model_count, 2)
-	put(&b, at + l.material_count, 2)
+	put(&b, at + l.material_count, 4)
 	for axis in 0 ..< 3 {
 		put(&b, at + l.mins + 4 * axis, transmute(u32)f32(-200))
 		put(&b, at + l.maxs + 4 * axis, transmute(u32)f32(200))
@@ -166,7 +166,7 @@ drawn_level :: proc() -> []u8 {
 		u16_to(&b, m[0], m[1])
 		resize(&b, start + l.model_size)
 	}
-	u32_to(&b, INLINE, 500, INLINE, 600) // the list of materials
+	u32_to(&b, INLINE, 500, INLINE, 600, 0x40000100, 700, INLINE, 800) // the list of materials
 	for name in ([?]string{"wc/wall\x00", "*1n_2(wc/clip_player:wc/moss)\x00"}) {
 		start := len(b)
 		resize(&b, start + l.material_size)
@@ -175,6 +175,12 @@ drawn_level :: proc() -> []u8 {
 		put(&b, start + l.techniques, INLINE)
 		append(&b, name)
 		append(&b, 1, 2, 3)
+	}
+	{ // one of another zone
+		start := len(b)
+		resize(&b, start + l.material_size)
+		put(&b, start, INLINE)
+		append(&b, ",wc/elsewhere\x00")
 	}
 	corner :: proc(b: ^[dynamic]u8, x, y, z: f32) {
 		f32_to(b, x, y, z, 1)
@@ -186,10 +192,11 @@ drawn_level :: proc() -> []u8 {
 	corner(&b, 0, 4, 160); corner(&b, 0, 4, 104); corner(&b, 0, 60, 104)
 	corner(&b, 0, 4, 60); corner(&b, 0, 4, 4); corner(&b, 0, 60, 4)
 	append(&b, 5, 5, 5, 5, 5, 8, 8, 8)
-	for i in 0 ..< 3 {
+	for number in 0 ..< 5 { // the last two are of no model
+		i := min(number, 2)
 		start := len(b)
 		u32_to(&b, 0, u32(3 * i)); u16_to(&b, 3, 1)
-		u32_to(&b, u32(3 * i), i == 2 ? 0x40005009 : 0x40005001)
+		u32_to(&b, u32(3 * i), number == 3 ? 0x40000100 : 0x40005001 + 8 * u32(number < 2 ? 0 : number - 1))
 		resize(&b, start + l.surface_size)
 	}
 	append(&b, ..level())
@@ -203,6 +210,10 @@ test_sides_take_the_texture_of_what_is_drawn_on_them :: proc(t: ^testing.T) {
 	g, missing := find_drawing(&w)
 	testing.expect_value(t, missing, "")
 	testing.expect_value(t, g.materials[1], "*1n_2(wc/clip_player:wc/moss)")
+	testing.expect_value(t, g.materials[2], "")
+	testing.expect_value(t, surface(w.data, &g, 3).material, 2)
+	testing.expect_value(t, surface(w.data, &g, 4).material, 3)
+	testing.expect_value(t, g.materials[3], "wc/elsewhere")
 	doc := ir.init_document(.CoD_Zone, {})
 	d := diag.init()
 	build(&w, &doc, &d, "x.ff")

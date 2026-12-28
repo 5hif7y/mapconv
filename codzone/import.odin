@@ -161,6 +161,13 @@ build :: proc(w: ^World, doc: ^ir.Document, d: ^diag.Diagnostics, path: string) 
 		if b.mapper.bent > 0 {
 			diag.warn(d, "zone.texture-not-affine", fmt.aprintf("%d polygon(s) bend their texture; the closest flat mapping is used", b.mapper.bent), path)
 		}
+		nameless := 0
+		for name in b.drawing.materials {
+			nameless += name == "" ? 1 : 0
+		}
+		if nameless > 0 {
+			diag.warn(d, "zone.materials-without-name", fmt.aprintf("%d drawn material(s) of the level were loaded for something else before, and their name is not known", nameless), path)
+		}
 		if b.layered > 0 {
 			diag.warn(d, "zone.layered-textures", fmt.aprintf("%d drawn surface(s) paint several textures over each other; only the lowest is kept", b.layered), path)
 		}
@@ -210,7 +217,7 @@ read_looks :: proc(b: ^Builder) {
 	b.looks = make([]int, len(b.drawing.materials))
 	b.names = make([]string, len(b.drawing.materials))
 	for name, i in b.drawing.materials {
-		b.names[i] = strings.clone(base_material(name))
+		b.names[i] = name == "" ? "unnamed" : strings.clone(base_material(name))
 		b.looks[i] = -1
 		if at, ok := number[solid_material(name)]; ok {
 			b.looks[i] = b.w.layout.named ? at : int(material(b.w, at).surface)
@@ -259,7 +266,7 @@ end_model :: proc(b: ^Builder, number: int, entity: ^ir.Entity) {
 	first, count := model_surfaces(d, b.drawing, number)
 	for i in first ..< first + count {
 		s := surface(d, b.drawing, i)
-		b.layered += b.drawing.materials[s.material][0] == '*' ? 1 : 0
+		b.layered += strings.has_prefix(b.drawing.materials[s.material], "*") ? 1 : 0
 		mesh := ir.Mesh{role = .Drawn}
 		place := make(map[int]u32)
 		defer delete(place)

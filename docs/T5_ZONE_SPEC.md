@@ -69,7 +69,7 @@ layers only the lowest is kept (`zone.layered-textures`).
 ## Measured
 
 The game's 56 zones with a level, campaign, multiplayer and zombies, 2026-12-28: all were found, read and
-converted to `.vmf`, and every side found a material with its flags. The other 30 zones that were tried
+converted to `.vmf`, every side found a material with its flags, and the drawn world was found in every one. The other 30 zones that were tried
 have no level and are refused with that reason.
 
 ## References and provenance

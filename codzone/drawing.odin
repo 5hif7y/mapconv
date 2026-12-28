@@ -88,6 +88,7 @@ Drawing :: struct {
 	models, model_count:                    int,
 	materials:                              []string, // names, as the zone spells them
 	material_base:                          int, // place in memory of the first one's slot
+	borrowed:                               map[int]int, // place of a material loaded before, to its number
 }
 
 Surface :: struct {
@@ -104,6 +105,7 @@ Vertex :: struct {
 
 drawing_destroy :: proc(g: ^Drawing) {
 	delete(g.materials)
+	delete(g.borrowed)
 }
 
 // find_drawing looks for the drawn world of the level. missing says what it did not find.
@@ -128,7 +130,7 @@ find_drawing :: proc(w: ^World) -> (g: Drawing, missing: string) {
 				continue search
 			}
 		}
-		delete(g.materials)
+		drawing_destroy(&g)
 		g = Drawing {
 			layout        = l,
 			at            = at,
@@ -178,20 +180,29 @@ lay_out_drawing :: proc(d: []u8, g: ^Drawing) -> (missing: string) {
 	return ""
 }
 
-// find_materials: the list of the level's materials is a pointer and a size for each, all
-// inline, and the materials follow. The models of the drawn world end where it starts.
+// find_materials: the list of the level's materials is a pointer and a size for each, and
+// those that are inline follow. The few others were loaded before, and get no name here.
+// The models of the drawn world end where the list starts.
 @(private = "file")
 find_materials :: proc(d: []u8, g: ^Drawing) -> bool {
 	l := g.layout
 	n := bin.int_at(d, g.at + l.material_count)
-	record :: proc(d: []u8, o: int, l: ^Drawing_Layout) -> (name: string, ok: bool) {
-		if o + l.material_size + 4 > len(d) || bin.u32_at(d, o) != INLINE {
-			return
-		}
-		if textures := d[o + l.texture_count]; textures == 0 || textures > 31 || bin.u32_at(d, o + l.techniques) == 0 {
+	record :: proc(d: []u8, o: int, l: ^Drawing_Layout) -> (name: string, size: int, ok: bool) {
+		if o + l.material_size + 5 > len(d) || bin.u32_at(d, o) != INLINE {
 			return
 		}
 		at := o + l.material_size
+		if d[at] == ',' {
+			// A material of another zone: only its name is here.
+			for b in d[o + 4:at] {
+				if b != 0 {
+					return
+				}
+			}
+			at += 1
+		} else if textures := d[o + l.texture_count]; textures == 0 || textures > 31 || bin.u32_at(d, o + l.techniques) == 0 {
+			return
+		}
 		if d[at] != '*' && string(d[at:][:3]) != "wc/" {
 			return
 		}
@@ -203,22 +214,26 @@ find_materials :: proc(d: []u8, g: ^Drawing) -> bool {
 			return
 		}
 		name = string(d[at:end])
-		return name, d[at] != '*' || strings.contains(name, "(wc/") && d[end - 1] == ')'
+		size = end + 1 - o
+		return name, size, d[at] != '*' || strings.contains(name, "(wc/") && d[end - 1] == ')'
 	}
 	is_list :: proc(d: []u8, o, n: int) -> bool {
+		inline := 0
 		for i in 0 ..< n {
-			if bytes := bin.u32_at(d, o + 8 * i + 4); bin.u32_at(d, o + 8 * i) != INLINE || bytes == 0 || bytes >= 1 << 28 {
+			to, bytes := bin.u32_at(d, o + 8 * i), bin.u32_at(d, o + 8 * i + 4)
+			if to < 1 << 28 || bytes == 0 || bytes >= 1 << 28 {
 				return false
 			}
+			inline += to == INLINE ? 1 : 0
 		}
-		return true
+		return 2 * inline > n
 	}
 	start := -1
 	for o := g.at + l.size + 8 * n; o + l.material_size < len(d); o += 1 {
 		if d[o] != 0xFF {
 			continue
 		}
-		if _, ok := record(d, o, l); ok && is_list(d, o - 8 * n, n) {
+		if _, _, ok := record(d, o, l); ok && is_list(d, o - 8 * n, n) {
 			start = o
 			break
 		}
@@ -228,19 +243,27 @@ find_materials :: proc(d: []u8, g: ^Drawing) -> bool {
 	}
 	g.models = start - 8 * n - g.model_count * l.model_size
 	g.materials = make([]string, n)
-	found := 0
-	for o := start; o + l.material_size < len(d) && found < n; {
-		name, ok := record(d, o, l)
-		if !ok {
-			o += 1
+	o := start
+	for &name, i in g.materials {
+		if to := bin.u32_at(d, start - 8 * n + 8 * i); to != INLINE {
+			g.borrowed[int(to)] = i
 			continue
 		}
-		g.materials[found] = name
-		found += 1
+		size: int
+		ok := false
+		for o + l.material_size < len(d) {
+			if name, size, ok = record(d, o, l); ok {
+				break
+			}
+			o += 1
+		}
+		if !ok {
+			return false
+		}
 		// What the record holds can look like another one.
-		o += l.material_size + len(name) + 1
+		o += size
 	}
-	return found == n && g.models > g.at
+	return g.models > g.at
 }
 
 @(private = "file")
@@ -300,14 +323,22 @@ find_surfaces :: proc(d: []u8, g: ^Drawing, from: int) -> bool {
 			if !fits(d, g, at) {
 				continue search
 			}
-			slot := int(bin.u32_at(d, at + l.surface_material))
-			low, high = min(low, slot), max(high, slot)
+			if slot := int(bin.u32_at(d, at + l.surface_material)); slot not_in g.borrowed {
+				low, high = min(low, slot), max(high, slot)
+			}
 		}
-		// Every material is of some surface, or it would not be in the list.
-		if high - low != 8 * (len(g.materials) - 1) {
+		// Every material is of some surface, or it would not be in the list. Those of a
+		// borrowed one name its first place and not its slot.
+		first, last := -1, 0
+		for name, i in g.materials {
+			if name != "" {
+				first, last = first < 0 ? i : first, i
+			}
+		}
+		if high - low != 8 * (last - first) {
 			continue
 		}
-		g.surfaces, g.material_base = o, low
+		g.surfaces, g.material_base = o, low - 8 * first
 		for i in 0 ..< n {
 			s := surface(d, g, i)
 			for k in 0 ..< 3 * s.triangles {
@@ -324,7 +355,9 @@ find_surfaces :: proc(d: []u8, g: ^Drawing, from: int) -> bool {
 surface :: proc(d: []u8, g: ^Drawing, i: int) -> Surface {
 	o := g.surfaces + i * g.layout.surface_size
 	at := o + g.layout.first_vertex
-	return {int(bin.u32_at(d, at)), int(bin.u16_at(d, at + 4)), int(bin.u16_at(d, at + 6)), int(bin.u32_at(d, at + 8)), (int(bin.u32_at(d, o + g.layout.surface_material)) - g.material_base) / 8}
+	slot := int(bin.u32_at(d, o + g.layout.surface_material))
+	material := g.borrowed[slot] or_else (slot - g.material_base) / 8
+	return {int(bin.u32_at(d, at)), int(bin.u16_at(d, at + 4)), int(bin.u16_at(d, at + 6)), int(bin.u32_at(d, at + 8)), material}
 }
 
 index :: proc(d: []u8, g: ^Drawing, i: int) -> int {

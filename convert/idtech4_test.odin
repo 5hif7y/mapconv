@@ -171,3 +171,14 @@ test_only_so_many_lights_can_be_switched :: proc(t: ^testing.T) {
 	testing.expect_value(t, named, 33)
 	testing.expect(t, has_code(&d, "convert.switched-lights"))
 }
+
+// dmap floods the level from every entity with an origin, 0 0 0 included.
+@(test)
+test_an_entity_without_a_place_has_no_origin_in_doom_3 :: proc(t: ^testing.T) {
+	SRC :: "{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"info_null\"\n\"origin\" \"0 0 0\"\n}\n{\n\"classname\" \"info_null\"\n\"origin\" \"0 0 8\"\n}\n"
+	there := convert_text(SRC, "x.map", {to = .Doom3_MAP})
+	testing.expect(t, !strings.contains(there.output, "\"0 0 0\""))
+	testing.expect(t, strings.contains(there.output, "\"origin\" \"0 0 8\""))
+	same := convert_text(SRC, "x.map", {to = .Quake3_MAP})
+	testing.expect(t, strings.contains(same.output, "\"origin\" \"0 0 0\""))
+}
