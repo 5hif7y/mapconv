@@ -65,7 +65,7 @@ does not count as equal; the section below lists those.
 | Jedi Academy | Quake 3 family | `siege_hoth` | 2 faces off by 5.4 texels |
 | Call of Duty | Unreal 3 | `dam` | 2 sides moved by 0.02 units |
 | Doom 3 BFG | Doom 3 | `comm1`, `d3ctf3` | 13 faces whose texture the author repeats thousands of times. `comm1` also fails for the Quake 3 family |
-| all but Quake 3 | GoldSrc | 109 | limits of the format and of its compiler: collision nodes, vertices, planes, moving objects, or the size of the world |
+| all but Quake 3 | GoldSrc | 115 | limits of the format and of its compiler: collision nodes, vertices, planes, moving objects, or the size of the world |
 | Doom 3 BFG | Unreal 3 | `d3xpdm3` | one face with a stretched texture |
 
 ## What each target cannot hold
