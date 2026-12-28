@@ -58,6 +58,7 @@ compare_solids :: proc(doc, back: ^ir.Document, r: ^quake.Round_Trip) {
 			r.faces += 1
 			// An author may repeat a plane with another texture: of the sides on the
 			// same plane, the closest texture is the one that was written for this.
+			// Between equal textures, the one with the same name.
 			best, error, texel_error := -1, f64(1e30), f64(1e30)
 			for &other, i in b.faces {
 				if geom.dot(other.plane.normal, face.plane.normal) < 0.99 {
@@ -71,7 +72,11 @@ compare_solids :: proc(doc, back: ^ir.Document, r: ^quake.Round_Trip) {
 					texel = max(texel, abs(u0 - u1), abs(v0 - v1))
 				}
 				near, near_before := e <= quake.PLANE_TOLERANCE, error <= quake.PLANE_TOLERANCE
-				if near && near_before ? texel < texel_error : e < error {
+				closer := texel < texel_error
+				if max(texel, texel_error) <= quake.TEXEL_TOLERANCE {
+					closer = b.faces[best].material != face.material && other.material == face.material
+				}
+				if near && near_before ? closer : e < error {
 					best, error, texel_error = i, e, texel
 				}
 			}

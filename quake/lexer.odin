@@ -1,6 +1,6 @@
 // Package quake reads and writes the text .map files of the Quake family: the classic
 // form (Quake 3 and its relatives, Call of Duty collision maps), Valve 220 (GoldSrc),
-// brush primitives, and the id Tech 4 form. docs/formats/quake-map.md is the reference.
+// brush primitives, and the id Tech 4 form. docs/QUAKE_MAP_SPEC.md is the reference.
 package quake
 
 import "core:strconv"

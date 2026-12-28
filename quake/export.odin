@@ -182,12 +182,13 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush, origin: geom.Vec3) {
 		strings.write_string(&w.b, "brushDef3\n{\n")
 	}
 	for &face in b.faces {
-		if w.dialect != .Primitive3 || origin == geom.VEC3_ZERO {
+		if w.dialect != .Primitive3 {
 			write_face(w, &face, b.detail)
 			continue
 		}
 		local := face
-		local.plane.dist -= geom.dot(face.plane.normal, origin)
+		local.plane = level(face.plane, face.winding[:])
+		local.plane.dist -= geom.dot(local.plane.normal, origin)
 		local.uv.u_offset, local.uv.v_offset = ir.texel_at(face.uv, origin)
 		write_face(w, &local, b.detail)
 	}
@@ -195,6 +196,20 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush, origin: geom.Vec3) {
 		strings.write_string(&w.b, "}\n")
 	}
 	strings.write_string(&w.b, "}\n")
+}
+
+// level straightens a floor that is off by a hundred-thousandth: the yaw of its normal,
+// which turns the axes of a brush primitive, would not survive the decimals of the text.
+level :: proc(plane: geom.Plane, winding: []geom.Vec3) -> geom.Plane {
+	if len(winding) == 0 || math.hypot(plane.normal.x, plane.normal.y) >= 1e-5 {
+		return plane
+	}
+	n := geom.Vec3{0, 0, plane.normal.z > 0 ? 1 : -1}
+	height := f64(0)
+	for p in winding {
+		height += p.z / f64(len(winding))
+	}
+	return {n, n.z * height}
 }
 
 write_face :: proc(w: ^Writer, f: ^ir.Face, detail: bool) {

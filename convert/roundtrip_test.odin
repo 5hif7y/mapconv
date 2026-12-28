@@ -71,3 +71,15 @@ test_a_huge_texture_keeps_its_place_in_t3d :: proc(t: ^testing.T) {
 	r := round_trip(&doc, .Unreal_T3D)
 	testing.expect(t, r.faces == 6 && r.lost + r.bad_planes + r.bad_textures == 0)
 }
+
+// Real maps repeat a plane with the same mapping and another texture.
+@(test)
+test_a_repeated_side_is_compared_with_its_own_copy :: proc(t: ^testing.T) {
+	doc := slab()
+	b := &doc.brushes[0]
+	copy_of := ir.make_face(b.faces[2].plane, b.faces[2].uv, "other")
+	inject_at(&b.faces, 0, copy_of)
+	ir.derive_windings(b)
+	r := round_trip(&doc, .Source_VMF)
+	testing.expect(t, r.faces >= 6 && r.lost + r.bad_planes + r.bad_textures == 0)
+}
