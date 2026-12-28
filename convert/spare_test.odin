@@ -46,8 +46,10 @@ test_small_solids_leave_a_map_that_is_too_large :: proc(t: ^testing.T) {
 		append(&doc.world.brushes, ir.add_brush(&doc, cube(f64(i) * 256, size, material)))
 	}
 	d := diag.init()
-	out := spare_brushes(&doc, &d)
+	low, high := world_bounds(&doc)
+	out, structural := spare_brushes(&doc, &d)
 	testing.expect_value(t, len(out), 20)
+	testing.expect_value(t, structural, 20)
 	testing.expect_value(t, len(doc.world.brushes), BRUSH_BUDGET)
 	for i in out {
 		testing.expect(t, i != 5 && i != 6)
@@ -58,7 +60,16 @@ test_small_solids_leave_a_map_that_is_too_large :: proc(t: ^testing.T) {
 
 	small := ir.init_document(.Quake3_BSP, xform.id_tech_3())
 	append(&small.world.brushes, ir.add_brush(&small, cube(0, 8, "wall")))
-	testing.expect_value(t, len(spare_brushes(&small, &d)), 0)
+	none, _ := spare_brushes(&small, &d)
+	testing.expect_value(t, len(none), 0)
+
+	// What closed the map is gone: a shell takes its place where one fits.
+	close_world(&doc, low, high, &d)
+	testing.expect_value(t, len(doc.world.brushes), BRUSH_BUDGET)
+	testing.expect(t, has_code(&d, "convert.world-open"))
+	close_world(&small, {-100, -100, -100}, {100, 100, 100}, &d)
+	testing.expect_value(t, len(small.world.brushes), 7)
+	testing.expect(t, has_code(&d, "convert.world-closed"))
 }
 
 @(test)

@@ -39,7 +39,6 @@ displaced_face :: proc(doc: ^ir.Document) -> ^ir.Face {
 	return nil
 }
 
-@(private = "file")
 has_code :: proc(d: ^diag.Diagnostics, code: string) -> bool {
 	for item in d.items {
 		if item.code == code {

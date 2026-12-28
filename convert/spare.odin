@@ -110,7 +110,7 @@ stored_planes :: proc(b: ^ir.Brush) -> (added: [dynamic]geom.Plane, sides: int) 
 
 // spare_brushes picks the world brushes that go to models, smallest first and detail
 // before structure, and takes them out of the world.
-spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> []int {
+spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> (out: []int, structural: int) {
 	table: Table
 	defer delete(table.uses)
 	for i in doc.world.brushes {
@@ -129,7 +129,7 @@ spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> []int {
 		return t.count > BRUSH_BUDGET || t.sides > SIDE_BUDGET || len(t.uses) * 2 + displacements * 40 > PLANE_BUDGET
 	}
 	if !over(&table, displacements) {
-		return nil
+		return
 	}
 	Candidate :: struct {
 		brush: int,
@@ -173,8 +173,8 @@ spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> []int {
 	})
 	taken := make(map[int]bool)
 	defer delete(taken)
-	out := make([dynamic]int, 0, 1024)
-	structural, walls := 0, 0
+	picked := make([dynamic]int, 0, 1024)
+	walls := 0
 	for c in list {
 		if !over(&table, displacements) {
 			break
@@ -183,7 +183,7 @@ spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> []int {
 		structural += c.rank == 1 || c.rank == 2 ? 1 : 0
 		walls += c.rank == 3 ? 1 : 0
 		taken[c.brush] = true
-		append(&out, c.brush)
+		append(&picked, c.brush)
 	}
 	kept := 0
 	for i in doc.world.brushes {
@@ -193,14 +193,14 @@ spare_brushes :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) -> []int {
 		}
 	}
 	resize(&doc.world.brushes, kept)
-	diag.warn(dg, "convert.brushes-to-models", fmt.aprintf("the map has more solids than Source holds: %d small ones became models, %d of them structural; models are lit by vertex and have no lightmap", len(out), structural))
+	diag.warn(dg, "convert.brushes-to-models", fmt.aprintf("the map has more solids than Source holds: %d small ones became models, %d of them structural; models are lit by vertex and have no lightmap", len(picked), structural))
 	if walls > 0 {
 		diag.warn(dg, "convert.clips-to-models", fmt.aprintf("%d of them are invisible walls for players or for shots; as models they stop both", walls))
 	}
 	if over(&table, displacements) {
 		diag.warn(dg, "convert.over-limits", fmt.aprintf("still about %d solids, %d sides and %d planes; vbsp may refuse the map", table.count, table.sides, len(table.uses) * 2 + displacements * 40))
 	}
-	return out[:]
+	return picked[:], structural
 }
 
 // plain_contents: solid or glass-free matter in the id Tech 3 family, solid in GoldSrc.

@@ -297,9 +297,11 @@ seal_world :: proc(doc: ^ir.Document, pad: f64) {
 	// map. Source's world is limited to +/-16384, so a fixed shell that encloses
 	// that volume is always safe.
 	half := SEAL_HALF
-	lo := geom.Vec3{-half, -half, -half}
-	hi := geom.Vec3{half, half, half}
+	add_shell(doc, {-half, -half, -half}, {half, half, half}, pad)
+}
 
+// add_shell builds the six slabs, `pad` thick, around the box from lo to hi.
+add_shell :: proc(doc: ^ir.Document, lo, hi: geom.Vec3, pad: f64) {
 	add_box :: proc(doc: ^ir.Document, a, b: geom.Vec3) {
 		brush := ir.Brush{id = fmt.aprintf("%s%d", SEAL_ID_PREFIX, len(doc.brushes)), op = .Add}
 		brush.faces = make([dynamic]ir.Face, 0, 6)
@@ -465,9 +467,17 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}
 	if opts.models && res.target_format == .Source_VMF {
-		spare := crossing ? spare_brushes(&res.doc, &res.diagnostics) : nil
+		low, high := world_bounds(&res.doc)
+		spare: []int
+		structural := 0
+		if crossing {
+			spare, structural = spare_brushes(&res.doc, &res.diagnostics)
+		}
 		if len(res.doc.meshes) + len(spare) > 0 {
 			res.models = meshes_to_models(&res.doc, source_path, &res.diagnostics, spare)
+		}
+		if structural > 0 && source_engine != .Unreal {
+			close_world(&res.doc, low, high, &res.diagnostics)
 		}
 	}
 	fit_target(&res)
@@ -590,40 +600,7 @@ SOURCE_HALF :: 16384.0 - 64
 
 // center_world moves a map that lies past Source's limits to the middle, when it fits.
 center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
-	low := [3]f64{math.INF_F64, math.INF_F64, math.INF_F64}
-	high := -low
-	grow :: proc(low, high: ^[3]f64, p: geom.Vec3) {
-		v := [3]f64{p.x, p.y, p.z}
-		for axis in 0 ..< 3 {
-			low[axis] = min(low[axis], v[axis])
-			high[axis] = max(high[axis], v[axis])
-		}
-	}
-	for &brush in doc.brushes {
-		for &face in brush.faces {
-			for p in face.winding {
-				grow(&low, &high, p)
-			}
-		}
-	}
-	for &patch in doc.patches {
-		for p in patch.points {
-			grow(&low, &high, p.position)
-		}
-	}
-	models := ir.instanced(doc)
-	defer delete(models)
-	for &mesh, i in doc.meshes {
-		if models[i] {
-			continue
-		}
-		for v in mesh.vertices {
-			grow(&low, &high, v.position)
-		}
-	}
-	for instance in doc.instances {
-		grow(&low, &high, instance.origin)
-	}
+	low, high := world_bounds(doc)
 	by: [3]f64
 	for axis in 0 ..< 3 {
 		if low[axis] >= -SOURCE_HALF && high[axis] <= SOURCE_HALF || low[axis] > high[axis] {
@@ -1181,4 +1158,67 @@ make_props_solid :: proc(doc: ^ir.Document) {
 		// ray to a light starts blocked and arena01's sand floor baked black.
 		ir.push_property(&entity.props, "disableselfshadowing", "1", "1")
 	}
+}
+
+// world_bounds spans the solids, curves, meshes and placed copies.
+world_bounds :: proc(doc: ^ir.Document) -> (low, high: [3]f64) {
+	low = {math.INF_F64, math.INF_F64, math.INF_F64}
+	high = -low
+	grow :: proc(low, high: ^[3]f64, p: geom.Vec3) {
+		v := [3]f64{p.x, p.y, p.z}
+		for axis in 0 ..< 3 {
+			low[axis] = min(low[axis], v[axis])
+			high[axis] = max(high[axis], v[axis])
+		}
+	}
+	for &brush in doc.brushes {
+		for &face in brush.faces {
+			for p in face.winding {
+				grow(&low, &high, p)
+			}
+		}
+	}
+	for &patch in doc.patches {
+		for p in patch.points {
+			grow(&low, &high, p.position)
+		}
+	}
+	models := ir.instanced(doc)
+	defer delete(models)
+	for &mesh, i in doc.meshes {
+		if models[i] {
+			continue
+		}
+		for v in mesh.vertices {
+			grow(&low, &high, v.position)
+		}
+	}
+	for instance in doc.instances {
+		grow(&low, &high, instance.origin)
+	}
+	return
+}
+
+// close_world puts a sky shell around a map that gave structural solids to models: those
+// closed it, and vbsp writes no portal file for an open one.
+close_world :: proc(doc: ^ir.Document, low, high: [3]f64, dg: ^diag.Diagnostics) {
+	GAP, WALL :: 64.0, 64.0
+	low, high := low, high
+	for e in doc.entities {
+		o := [3]f64{e.origin.x, e.origin.y, e.origin.z}
+		for axis in 0 ..< 3 {
+			low[axis] = min(low[axis], o[axis])
+			high[axis] = max(high[axis], o[axis])
+		}
+	}
+	for axis in 0 ..< 3 {
+		low[axis] = math.floor(low[axis]) - GAP
+		high[axis] = math.ceil(high[axis]) + GAP
+		if low[axis] - WALL < -SOURCE_HALF || high[axis] + WALL > SOURCE_HALF {
+			diag.warn(dg, "convert.world-open", "solids that close the map became models and there is no room for a shell around it; vbsp will report a leak")
+			return
+		}
+	}
+	add_shell(doc, {low.x, low.y, low.z}, {high.x, high.y, high.z}, WALL)
+	diag.info(dg, "convert.world-closed", "solids that close the map became models, so six sky slabs around everything close it")
 }
