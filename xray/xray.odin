@@ -1,7 +1,7 @@
 // Package xray reads the compiled levels of S.T.A.L.K.E.R.: Shadow of Chernobyl. A level is
 // a directory: `level` (materials, visuals, lights), `level.geom` (vertices and indices),
 // `level.cform` (collision triangles) and `level.spawn` (placed objects). There are no
-// solids anywhere. docs/formats/xray-level.md is the reference.
+// solids anywhere. docs/XRAY_LEVEL_SPEC.md is the reference.
 package xray
 
 import "core:fmt"

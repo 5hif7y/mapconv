@@ -50,10 +50,10 @@ Never in silence: each fallback has a diagnostic code and a count.
 
 | Target | Patch | Mesh | Height grid |
 | --- | --- | --- | --- |
-| Quake 3 `.map` | `patchDef2`, exact | left out, reported; exported as a model by `extract` | patch grid |
+| Quake 3, Doom 3 `.map` | `patchDef2`, exact | `.ase` model with `--models`, otherwise left out and reported | patch grid |
 | Valve 220 | left out, reported | left out, reported | left out, reported |
 | VMF | displacement on a carrier brush | model (`prop_static`) with `--models` | displacement |
-| T3D | left out, reported | static mesh reference | left out, reported |
+| T3D | left out, reported | left out, reported | left out, reported |
 
 ## Class names between engines
 
@@ -66,7 +66,7 @@ goes through them. A class without a counterpart is reported and kept.
 
 Each family declares a `CoordinateSystem`. Scale is measured, not assumed: player hull,
 step height, and door or crate sizes in the real maps. The measurement goes in the
-format's page under `docs/formats/`.
+format's specification.
 
 ## Order
 
@@ -78,19 +78,20 @@ format's page under `docs/formats/`.
 4. **IBSP 59**: brushes like id Tech 3 in different records.
 5. **Doom 3** `.map` and `.proc`.
 6. **X-Ray**: the first family that is all meshes.
-7. **CoD4 and Black Ops zones**: next. The published structure tables come from GPL descriptions,
-   so mapconv locates the map assets in the unpacked zone and checks them by measurement.
+7. **CoD4 and Black Ops zones**: next. Written from the facts of the format, each one used checked in
+   the unpacked zones; published tables under the GPL are not transcribed.
 8. **Source 1 and UE3 gaps**: displacements, overlays, 3D skybox, terrain, sky domes.
 
 ## When a format is done
 
-- Every real map reads, or the exact list of those that do not, with the reason.
-- `audit` attributes every byte of the file to a structure.
-- Tests on small synthetic maps written for this repository, including broken ones.
-- An entity table, measured axes and scale, and a page in `docs/formats/`.
-- One full conversion into another engine, checked by that engine's tools or by reading
-  the result back and comparing.
-- Everything lost in a conversion appears as a diagnostic.
+See [CONTRIBUTING.md](../CONTRIBUTING.md): both its row and its column of the
+[conversion matrix](CONVERSION_MATRIX.md) are tested, and its specification is written.
 
 No game data is stored here, not even as a fixture. Layouts come from public
 documentation and from measuring files; no engine source is copied or translated.
+
+## Writers still missing
+
+The rule asks for a column per family. In order: compile what is already written with each
+engine's tools (id Tech 3, GoldSrc, Doom 3), the Call of Duty dialects of `.map`, meshes and curves for
+GoldSrc and T3D, and the X-Ray level ([PLAN-XRAY-WRITER.md](PLAN-XRAY-WRITER.md)).

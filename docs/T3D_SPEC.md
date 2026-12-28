@@ -1,4 +1,4 @@
-# Unreal Engine 3 T3D adapter
+# Unreal Engine 3 editor text (`.t3d`)
 
 The `t3d` package reads and writes the UnrealEd text interchange format. It is
 **not** a package reader: `.upk`, `.udk` and `.u` files are out of scope.
@@ -39,6 +39,31 @@ itself would write. `ue_precision` can be switched off for compact output.
 | nested `Begin Object` | marker + warning | not written |
 | `Begin Foliage` | marker + warning | not written |
 
+## Shape of a brush
+
+```text
+Begin Actor Class=Brush Name=...
+   CsgOper=CSG_Add
+   Begin Brush Name=...
+      Begin PolyList
+         Begin Polygon Texture=<material> Flags=<bits> Link=<n>
+            Origin   x,y,z
+            Normal   x,y,z
+            TextureU x,y,z
+            TextureV x,y,z
+            Vertex   x,y,z      (three or more)
+         End Polygon
+      End PolyList
+   End Brush
+   Location=(X=..,Y=..,Z=..)
+End Actor
+```
+
+## Axes and scale
+
++X forward, +Y right, +Z up: left-handed. One unit is 2 cm, measured in CrimeCraft
+([coordinates.md](coordinates.md)).
+
 ## Geometry rules
 
 - The plane goes through the polygon vertices: `dist = dot(normal, Vertex[0])`.
@@ -71,3 +96,13 @@ itself would write. `ue_precision` can be switched off for compact output.
 with a six-polygon cube of ±128 units, one `PointLight` with `Location` and
 `Rotation`, one material, `Flags=1` on every polygon. Provenance: written by hand
 from the exporter grammar above; redistributable with the project.
+
+## What is lost when writing
+
+Curves (`convert.patches-lost`), displacements and meshes (`convert.meshes-not-written`) have no spelling here.
+Numbers have six decimals, so a plane defined by a sliver can move by up to 0.1 units.
+
+## Checked
+
+By reading back only; see [CONVERSION_MATRIX.md](CONVERSION_MATRIX.md). No Unreal editor has opened
+the files written from the id Tech, GoldSrc, Call of Duty or X-Ray maps.

@@ -139,6 +139,8 @@ entity id, `world.solid[3].side[2]`) and a source location for parsed text.
 
 | Code | Meaning |
 | --- | --- |
+| `convert.concave-split` | concave Unreal brushes were divided into convex solids of the same total volume |
+| `convert.concave-open` | a concave brush does not close a volume, so its shape is lost outside Unreal |
 | `convert.unsupported-source`, `convert.unsupported-target` | no adapter for that format |
 | `convert.transform` | the frame/unit transform that was applied |
 | `convert.degenerate-plane` | a plane collapses under the transform |

@@ -8,7 +8,7 @@
 #   CONTENT  CookedPC directory used to resolve referenced meshes/materials
 #   MODELS   studiomdl (default) or mapconv: which compiler turns the extracted
 #            QC/SMD into .mdl/.vvd/.vtx/.phy. mapconv writes them itself
-#            (docs/formats/source-model.md) in a fraction of a second per
+#            (docs/SOURCE_MODEL_SPEC.md) in a fraction of a second per
 #            model, where studiomdl can wait minutes on a collision hull; it is
 #            not the default until its models have been tried in game.
 #

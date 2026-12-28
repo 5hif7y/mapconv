@@ -2,7 +2,7 @@
 
 `extract` writes SMD and QC files and `build_map.sh` hands them to
 `studiomdl.exe`. studiomdl can hang for minutes building convex hulls (see
-[testing.md](../testing.md)), and every hang costs the build its full
+[testing.md](testing.md)), and every hang costs the build its full
 `timeout`. Writing the compiled files directly needs only the small part of
 the format that a static prop uses. This page records that part.
 

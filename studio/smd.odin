@@ -1,5 +1,5 @@
 // studio: compiled Source 1 models (.mdl, .vvd, .vtx) written without
-// studiomdl. See docs/formats/source-model.md for the layouts and how they were
+// studiomdl. See docs/SOURCE_MODEL_SPEC.md for the layouts and how they were
 // measured against studiomdl's own output.
 package studio
 

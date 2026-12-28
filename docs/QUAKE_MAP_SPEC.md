@@ -1,4 +1,4 @@
-# Text .map files
+# Editor maps of the Quake family (`.map`)
 
 The editor source of the Quake family. Package `quake` reads and writes four spellings
 of the same thing; `.map` is their common extension, and the first face decides which
@@ -74,6 +74,23 @@ patchDef3 { texture ( width height subdiv_x subdiv_y contents surface value ) ( 
 Both sizes are odd, 3 or more. Every 3 x 3 points starting at an even row and column form a
 biquadratic Bezier piece. The IR keeps the control points (`ir.Patch`), by rows.
 Valve 220 has no curves: `map.patches-lost`.
+
+## Axes, scale and entities
+
++X east, +Y north, +Z up, right-handed; one unit is one Source unit (measured in GoldSrc only, see
+[coordinates.md](coordinates.md)). The first entity is `worldspawn`. In Doom 3 the planes of an entity's
+brushes are relative to its origin and its curves are not ([IDTECH4_SPEC.md](IDTECH4_SPEC.md)).
+
+## What is lost when writing
+
+| Loss | Where | Code |
+| --- | --- | --- |
+| Curves | Valve 220 | `map.patches-lost` |
+| Meshes | all, without `--models` | `convert.meshes-not-written` |
+| Meshes | Valve 220, also with `--models` | `convert.meshes-not-written` |
+
+With `--models` a Quake 3 or Doom 3 map gets its meshes as `.ase` models next to it. No compiler has
+read those files yet.
 
 ## Not read
 

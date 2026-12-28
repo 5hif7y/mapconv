@@ -10,7 +10,7 @@
 //
 // The implementation is written for this project from the format description;
 // ericw-tools' `bsputil --decompile` is prior art for the technique (see
-// docs/formats/source-bsp.md for the sources).
+// docs/SOURCE_BSP_SPEC.md for the sources).
 package bsp
 
 import "core:math"

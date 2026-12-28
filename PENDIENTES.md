@@ -29,7 +29,7 @@ streamed. `mapconv` = b5fb97a. Sin motor no queda nada bloqueado por código.
    (aditivo/translúcido) → shader VMT correcto.
 8. **Test de regresión LZO multi-bloque** con un slice real de `_art` o un
    fixture sintético de ≥2 bloques.
-9. **Documentar** en `docs/formats/ue3-package.md` el layout del chunk
+9. **Documentar** en `docs/UE3_PACKAGE_SPEC.md` el layout del chunk
    comprimido (tabla de bloques contigua + streams) y el fix de hoy.
 
 ## P3 — Infraestructura e informe

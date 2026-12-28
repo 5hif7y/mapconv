@@ -3,7 +3,7 @@
 
     python -I tools/model_dump.py <path/to/model.mdl> [--json]
 
-The layouts are the ones written down in docs/formats/source-model.md. Every
+The layouts are the ones written down in docs/SOURCE_MODEL_SPEC.md. Every
 struct size and offset the script relies on is checked against the file
 (offsets in range, counts that must agree between files, sizes implied by
 neighbouring offsets), so a wrong assumption in the document shows up here as

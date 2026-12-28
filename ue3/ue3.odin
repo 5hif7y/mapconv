@@ -6,7 +6,7 @@
 // reached later through the export table's serial offsets.
 //
 // The layout is documented byte by byte, with the offsets verified against all
-// 218 CrimeCraft map packages, in docs/formats/ue3-package.md. Those packages
+// 218 CrimeCraft map packages, in docs/UE3_PACKAGE_SPEC.md. Those packages
 // are all version 576/5 (engine build 4701, cooked content 87) and store their
 // header uncompressed; compressed chunk payloads are reported but not decoded.
 package ue3

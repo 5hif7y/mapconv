@@ -1,5 +1,5 @@
 // Package cod1bsp reads the compiled maps of Call of Duty (IBSP 59): brushes, collision
-// curves and meshes, and drawn triangles. docs/formats/cod1-bsp.md is the reference.
+// curves and meshes, and drawn triangles. docs/COD1_BSP_SPEC.md is the reference.
 package cod1bsp
 
 import "core:fmt"

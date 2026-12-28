@@ -18,7 +18,7 @@ Model :: struct {
 }
 
 // VTX_KINDS are the three hardware variants studiomdl writes; only the header
-// constants differ between them (measured, docs/formats/source-model.md).
+// constants differ between them (measured, docs/SOURCE_MODEL_SPEC.md).
 VTX_KINDS :: [3]string{"dx90", "dx80", "sw"}
 
 Compiled :: struct {

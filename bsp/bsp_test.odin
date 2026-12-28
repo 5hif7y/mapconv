@@ -9,7 +9,7 @@ import "../ir"
 // The tests build a minimal but structurally valid Source BSP: one brush entity
 // with a cube brush made of six brush sides. World geometry is not exercised here
 // because it needs a full BSP tree; it is covered by the manual runs documented in
-// docs/formats/source-bsp.md.
+// docs/SOURCE_BSP_SPEC.md.
 
 Builder :: struct {
 	data:     [dynamic]u8,

@@ -1,7 +1,7 @@
 // Package q3bsp reads the compiled maps of id Tech 3 and its closest relatives: IBSP 46
 // (Quake 3), IBSP 47 (RTCW, Enemy Territory), RBSP 1 (Jedi Academy, Jedi Outcast) and
 // FAKK 12 (F.A.K.K. 2). They hold the same tables under different numbers, and four
-// records change size. docs/formats/idtech3-bsp.md is the reference.
+// records change size. docs/IDTECH3_BSP_SPEC.md is the reference.
 package q3bsp
 
 import "core:fmt"

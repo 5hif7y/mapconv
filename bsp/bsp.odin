@@ -4,7 +4,7 @@
 // A compiled BSP no longer stores the mapper's brushes for world geometry: the
 // compiler cut the world along the BSP tree. The world brushes are therefore
 // reconstructed from the tree (the method of ericw-tools' `bsputil --decompile`,
-// see docs/formats/source-bsp.md), while brush entities keep their authored
+// see docs/SOURCE_BSP_SPEC.md), while brush entities keep their authored
 // brushes from the brush lumps.
 package bsp
 

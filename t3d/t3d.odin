@@ -3,7 +3,7 @@
 // canonical IR and an exporter back to T3D.
 //
 // T3D is a text interchange format, not a Unreal package format. Native .upk/.udk
-// parsing is explicitly out of scope (see docs/formats/t3d.md).
+// parsing is explicitly out of scope (see docs/T3D_SPEC.md).
 package t3d
 
 import "core:strings"

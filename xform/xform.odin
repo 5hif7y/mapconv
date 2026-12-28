@@ -68,7 +68,7 @@ id_tech_4 :: proc() -> CoordinateSystem {
 }
 
 // X-Ray (S.T.A.L.K.E.R.): metres, left-handed, +X east, +Y up, +Z north. The scale comes
-// from the format description; the handedness was measured (docs/formats/xray-level.md).
+// from the format description; the handedness was measured (docs/XRAY_LEVEL_SPEC.md).
 x_ray :: proc() -> CoordinateSystem {
 	return {
 		name = "xray",

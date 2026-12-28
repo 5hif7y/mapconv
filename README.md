@@ -3,22 +3,24 @@
 A multi-format, bidirectional map conversion toolkit for game engines and modding
 workflows, built around a shared, engine-independent intermediate representation.
 
-**Status: early development.** The Source 1 VMF and BSP adapters, the Unreal
-Engine 3 T3D adapter, the UE3 package table reader, the canonical IR, the
-coordinate/unit transforms, the diagnostics pipeline and the CLI exist and are
-tested. Conversion is *not*
-lossless; every approximation is reported. The CLI is not yet a stable contract.
+**Status: early development.** Conversion is *not* lossless; every approximation is reported. The CLI
+is not yet a stable contract.
 
-Supported directions today:
+Every family is meant to convert to every other, in both directions, through the IR:
 
 ```text
-Source 1 .vmf  <->  IR  <->  .t3d  Unreal Engine 3
-Source 1 .bsp  ->   IR  <->  .t3d  Unreal Engine 3        (BSP is import-only)
-UE3 .ccmap     ->  IR -> .vmf/.t3d, textures, mesh OBJ     (cooked package reader)
+ reads                                                     writes
+ Source 1 .vmf, .bsp                                       Source 1 .vmf
+ Quake 3, RTCW, ET, Jedi Academy, FAKK2 .map, .bsp         Quake 3 family .map
+ GoldSrc .map, .bsp                               -> IR -> GoldSrc .map (Valve 220)
+ Doom 3 BFG .map, .bproc                                   Doom 3 .map
+ Unreal Engine 3 .t3d, cooked .ccmap                       Unreal Engine 3 .t3d
+ Call of Duty .bsp, .map                                   (Call of Duty and S.T.A.L.K.E.R.: not yet)
+ S.T.A.L.K.E.R. level
 ```
 
-The architecture is format-pair independent: every adapter converts through the
-IR, so adding a format adds 2N conversions instead of 1.
+[CONVERSION_MATRIX.md](docs/CONVERSION_MATRIX.md) says, pair by pair, what has been tested and how.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rule behind it.
 
 ## Quick start
 
@@ -51,9 +53,11 @@ mapconv --version
 
 | Option | Meaning |
 | --- | --- |
-| `--from vmf|bsp|t3d|ccmap` | override the input format (otherwise detected by extension, then by content) |
-| `--to vmf|t3d` | override the output format (otherwise detected from the output path) |
+| `--from vmf|bsp|t3d|ccmap|map|map220|doom3` | override the input format (otherwise detected by extension, then by content) |
+| `--to vmf|t3d|map|map220|doom3` | override the output format (otherwise detected from the output path) |
 | `--profile <name>` | entity mapping profile: `default`, `source1-to-unreal3`, `unreal3-to-source1` |
+| `--models <dir>` | write baked meshes as models: static props for Source, `.ase` for `map` and `doom3` |
+| `--sizes <list>` | texture sizes of the source game, from `tools/texture_sizes.py` |
 | `--report <file>` | write the diagnostic report to a file as well as stderr |
 | `--content <dir>` | cooked install root (`CookedPC`), or the Source game root / `_dir.vpk`. Resolves mesh imports to their `.ccpk` packages, and turns a map's materials into DDS next to the output (`convert`, `extract`) |
 | `--quiet` | print only errors |
@@ -76,13 +80,33 @@ brushes, missing materials) without writing anything.
 | Source 1 BSP (`.bsp`, version 20) | yes | no | world brushes reconstructed from the BSP tree, brush entities read from the brush lumps; displacements and baked data reported |
 | Unreal Engine 3 T3D (`.t3d`) | yes | yes | actors, brushes, polygons, surface flags, materials, unknown properties preserved |
 | CrimeCraft cooked packages (`.ccmap`/`.ccpk`) | brush volumes + BSP solids + actors | no | summary and tables, `UPolys` brush polygons, convex BSP solids, actors as entities (`StaticMeshActor` -> `prop_static`, lights -> `light` with `_light`). `extract` writes inline texture mips as DDS and static mesh LODs as OBJ; with `--content` it also resolves mesh imports to their `.ccpk` and writes SMD + QC. Materials are not converted |
-| Quake family `.map` (Quake 3 and relatives, GoldSrc Valve 220, Doom 3) | yes | yes | brushes, curves, entities; see [quake-map.md](docs/formats/quake-map.md) |
-| id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [idtech3-bsp.md](docs/formats/idtech3-bsp.md) |
-| GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [goldsrc-bsp.md](docs/formats/goldsrc-bsp.md) |
-| Call of Duty BSP (IBSP 59) | yes | no | [cod1-bsp.md](docs/formats/cod1-bsp.md) |
-| S.T.A.L.K.E.R. level (Shadow of Chernobyl) | yes | no | meshes, trees, collision, objects; [xray-level.md](docs/formats/xray-level.md) |
-| Doom 3 BFG `.bproc` | yes | no | drawn triangles; [idtech4.md](docs/formats/idtech4.md) |
+| Quake family `.map` (Quake 3 and relatives, GoldSrc Valve 220, Doom 3) | yes | yes | brushes, curves, entities; see [QUAKE_MAP_SPEC.md](docs/QUAKE_MAP_SPEC.md) |
+| id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) |
+| GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) |
+| Call of Duty BSP (IBSP 59) | yes | no | [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) |
+| S.T.A.L.K.E.R. level (Shadow of Chernobyl) | yes | no | meshes, trees, collision, objects; [XRAY_LEVEL_SPEC.md](docs/XRAY_LEVEL_SPEC.md) |
+| Doom 3 BFG `.bproc` | yes | no | drawn triangles; [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) |
 | Source 2, other engines | no | no | separate research |
+
+## Format specifications
+
+Each one is meant to be enough to write a reader without another source.
+
+| Specification | Covers |
+| --- | --- |
+| [SOURCE_BSP_SPEC.md](docs/SOURCE_BSP_SPEC.md) | compiled Source 1 maps |
+| [VMF_SPEC.md](docs/VMF_SPEC.md) | Source 1 editor maps |
+| [SOURCE_MODEL_SPEC.md](docs/SOURCE_MODEL_SPEC.md) | `.mdl`, `.vvd`, `.vtx`, `.phy` of a static prop |
+| [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) | compiled maps of Quake 3, RTCW, ET, Jedi Academy, FAKK2 |
+| [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) | compiled Half-Life maps |
+| [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) | compiled Call of Duty maps |
+| [QUAKE_MAP_SPEC.md](docs/QUAKE_MAP_SPEC.md) | the `.map` dialects of the Quake family |
+| [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) | Doom 3 BFG `.map` and `.bproc` |
+| [T3D_SPEC.md](docs/T3D_SPEC.md) | Unreal Engine 3 editor text |
+| [UE3_PACKAGE_SPEC.md](docs/UE3_PACKAGE_SPEC.md) | cooked Unreal Engine 3 packages |
+| [XRAY_LEVEL_SPEC.md](docs/XRAY_LEVEL_SPEC.md) | S.T.A.L.K.E.R. levels |
+
+Call of Duty 4 and Black Ops zones get theirs together with their readers.
 
 ## What is implemented
 
@@ -110,9 +134,9 @@ brushes, missing materials) without writing anything.
   after the map package.
 - `vmf` / `t3d` / `bsp` / `ue3`: format adapters. `bsp` imports compiled Source
   maps by reconstructing brushes from the BSP tree (method of ericw-tools'
-  `bsputil --decompile`, see `docs/formats/source-bsp.md`). `ue3` reads the
+  `bsputil --decompile`, see `docs/SOURCE_BSP_SPEC.md`). `ue3` reads the
   header and tables of cooked UE3 packages (`.ccmap`), see
-  `docs/formats/ue3-package.md`.
+  `docs/UE3_PACKAGE_SPEC.md`.
 - `convert`: orchestration, entity mapping, validation, fidelity reporting,
   `inspect` summaries.
 
@@ -147,9 +171,9 @@ CrimeCraft .ccmap -> UPolys brush volumes (implemented) -> IR -> .vmf
                     -> level model + actors + static meshes (next)
 ```
 
-`mapconv` deliberately stops at the editors' text formats for writing: it does not
-contain a BSP compiler or an Unreal cooker. Cooking is left to UnrealEd and the
-game's own cook pipeline.
+For engines that have a compiler or an editor, `mapconv` writes the editor's text: `.vmf`, `.t3d` and
+the `.map` dialects of Quake 3, GoldSrc and Doom 3. It contains no BSP compiler and no Unreal cooker;
+the engine's own tools finish the job.
 
 ## Architecture
 
@@ -161,8 +185,8 @@ B.t3d  -> t3d importer -> canonical IR -> xform + profile -> vmf exporter -> B.v
 See `docs/architecture.md` for the package boundaries and invariants,
 `docs/ir.md` for the data model, `docs/coordinates.md` for the frames and units,
 `docs/entity-mapping.md` for what happens to classes and properties,
-`docs/diagnostics.md` for the diagnostic contract and `docs/formats/` for the
-per-format scope. `docs/testing.md` lists what the tests cover and the provenance
+`docs/diagnostics.md` for the diagnostic contract and the specifications below for
+each format. `docs/testing.md` lists what the tests cover and the provenance
 of the fixtures.
 
 ## Roadmap
@@ -254,4 +278,4 @@ MIT. See `LICENSE`.
 The BSP world reconstruction is an independent implementation written from the
 format description (leaf regions, plane sets, face clipping); ericw-tools'
 `bsputil --decompile` is prior art for the technique, not code this project
-copied. `docs/formats/source-bsp.md` records that and the format sources used.
+copied. `docs/SOURCE_BSP_SPEC.md` records that and the format sources used.

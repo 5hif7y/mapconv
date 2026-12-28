@@ -32,7 +32,7 @@ MAX_POOL_POINTS :: 65535
 
 // IVP works in metres with its own axes; the SMD frame (before studiomdl's
 // 90 degree turn) maps as (x, y, z) -> (-y, -z, x) * 0.0254
-// (docs/formats/source-model.md, "Units and axes").
+// (docs/SOURCE_MODEL_SPEC.md, "Units and axes").
 smd_to_ivp :: proc(p: [3]f32) -> [3]f64 {
 	return {-f64(p.y) * 0.0254, -f64(p.z) * 0.0254, f64(p.x) * 0.0254}
 }

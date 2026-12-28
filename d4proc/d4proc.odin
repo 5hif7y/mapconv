@@ -1,6 +1,6 @@
 // Package d4proc reads the compiled drawing of a Doom 3 BFG map (.bproc): triangles by
 // area, portals and the tree that finds an area. Entities, solids and curves are in the
-// .map next to it. docs/formats/idtech4.md is the reference.
+// .map next to it. docs/IDTECH4_SPEC.md is the reference.
 package d4proc
 
 import "core:encoding/endian"

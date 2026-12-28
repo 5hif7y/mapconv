@@ -1,6 +1,6 @@
 // Package hlbsp reads the compiled maps of GoldSrc (BSP 30). They keep no brushes: the
 // solids are rebuilt from the tree the engine draws with (solid.odin).
-// docs/formats/goldsrc-bsp.md is the reference.
+// docs/GOLDSRC_BSP_SPEC.md is the reference.
 package hlbsp
 
 import "core:fmt"

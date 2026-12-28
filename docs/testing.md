@@ -41,10 +41,10 @@ failures.
 
 | Fixture | Contents | Provenance |
 | --- | --- | --- |
-| `tests/fixtures/source/cube.vmf` | 128-unit cube, `light`, `info_player_start`, one material, `skyname`, `visgroups`, `viewsettings` | authored for this repository from `docs/formats/vmf.md` |
-| `tests/fixtures/unreal/cube.t3d` | brush actor with six polygons (±128 units), `PointLight`, one material, `Flags=1` | authored for this repository from the UE3 exporter grammar in `docs/formats/t3d.md` |
+| `tests/fixtures/source/cube.vmf` | 128-unit cube, `light`, `info_player_start`, one material, `skyname`, `visgroups`, `viewsettings` | authored for this repository from `docs/VMF_SPEC.md` |
+| `tests/fixtures/unreal/cube.t3d` | brush actor with six polygons (±128 units), `PointLight`, one material, `Flags=1` | authored for this repository from the UE3 exporter grammar in `docs/T3D_SPEC.md` |
 | `examples/CSSO maps/**/*.bsp` | 76 real CS:S maps | used manually for BSP smoke tests (`mapconv inspect`/`convert`); not part of the test suite and not redistributed with the repository |
-| `examples/CrimeCraft maps/**/*.ccmap` | 218 real UE3 cooked packages | used manually for package smoke tests (`mapconv inspect`/`validate`); all 218 were checked while documenting the layout in `docs/formats/ue3-package.md`; not part of the test suite |
+| `examples/CrimeCraft maps/**/*.ccmap` | 218 real UE3 cooked packages | used manually for package smoke tests (`mapconv inspect`/`validate`); all 218 were checked while documenting the layout in `docs/UE3_PACKAGE_SPEC.md`; not part of the test suite |
 
 Both are redistributable with the project. Larger, game-specific fixtures should
 be added with provenance and redistribution permission recorded here.
@@ -274,7 +274,7 @@ python -I tools/model_dump.py <model.mdl> [--json]
 ```
 
 Reads the `.mdl`, `.vvd`, `.vtx` and `.phy` of one model and checks the
-layouts written down in `docs/formats/source-model.md`: struct sizes, offsets
+layouts written down in `docs/SOURCE_MODEL_SPEC.md`: struct sizes, offsets
 in range, counts and checksums that must agree between the four files, IVP
 edge pairing and the ledge/point-pool/tree order. Exit 0 when every check
 passes. It is the reference for a future writer of these files: a model
@@ -286,7 +286,7 @@ directories paired by file name) compares what two models render: triangles
 with their winding, and per corner the normal, UV and tangent. Vertex order,
 welding and triangle order are ignored; positions match within 0.01. It is
 how `mapconv model` is checked against studiomdl (see
-`docs/formats/source-model.md`, "Writing the files").
+`docs/SOURCE_MODEL_SPEC.md`, "Writing the files").
 
 `tools/phy_compare.py <reference> <candidate>` (two `.phy`, or two directories)
 compares collisions: a piece counts as covered when its centroid lies inside a

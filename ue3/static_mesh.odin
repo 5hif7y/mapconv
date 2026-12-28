@@ -3,7 +3,7 @@
 // A static mesh stores its render data in LODModels, an indirect array of
 // FStaticMeshRenderData. CrimeCraft's packages are version 576, which predates
 // every "modern" buffer layout, so the serialization follows the legacy path
-// documented in docs/formats/ue3-package.md:
+// documented in docs/UE3_PACKAGE_SPEC.md:
 //
 //   Bounds (28), BodySetup (4), legacy kDOP tree, InternalVersion (4),
 //   [legacy content tags], LODModels, LODInfo, LODDistanceRatio, ...

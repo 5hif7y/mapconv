@@ -376,17 +376,12 @@ pixel-format block.
 
 ## What is not implemented yet
 
-- **Native bodies of other classes.** `ULevel`, `UWorld` and `UModel` start
-  with native fields whose layout (BSP nodes/surfs/verts, actor arrays) is not
-  implemented yet; only the shared prelude and `UPolys` are read.
+- **Writing.** No package is written. The way into Unreal is `.t3d` ([T3D_SPEC.md](T3D_SPEC.md)) and the
+  engine's own cooker.
 - **Streamed texture mips.** Mips in a `.tfc` are not decoded; the cache file is
   not part of the map package. Inline mips are exported as DDS.
-- **Mesh assets and materials.** Actor transforms, mesh references and texture
-  images are read, but mesh geometry and material graphs are not converted; the
-  VMF keeps the Unreal asset names.
-- **BSP solids.** Node polygons are readable, but turning the node tree into
-  convex brushes (the way the Source decompiler does) is not implemented; only
-  `UPolys` brush volumes are converted today.
+- **Material graphs.** The converted map keeps the Unreal asset names.
+- **Terrain, foliage and sky domes** are read for the audit and not converted.
 - **Compressed chunks.** None of the map packages use them. The summary fields
   and the three codecs (`COMPRESS_ZLIB 1`, `COMPRESS_LZO 2`, `COMPRESS_LZX 4`)
   are surfaced, but payload decompression is not implemented.

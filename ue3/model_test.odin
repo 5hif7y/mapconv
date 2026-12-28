@@ -6,7 +6,7 @@ import "../diag"
 
 // Synthetic UModel package: one level model with one quad node, one surface and
 // four vertices. The byte layout follows UModel::Serialize as verified against
-// real level models (see docs/formats/ue3-package.md).
+// real level models (see docs/UE3_PACKAGE_SPEC.md).
 
 put_bulk_header :: proc(b: ^Builder, element_size, count: i32) {
 	put_i32(b, element_size)
