@@ -76,3 +76,15 @@ test_a_concave_brush_with_a_hole_is_reported :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(doc.world.brushes), 1)
 	testing.expect_value(t, diag.count(&d, .Warning), 1)
 }
+
+// Real brushes have corners that stray from the plane their polygon declares.
+@(test)
+test_a_warped_polygon_does_not_divide_for_ever :: proc(t: ^testing.T) {
+	doc := corner()
+	d := diag.init()
+	for &face in doc.brushes[0].faces {
+		face.winding[1] = geom.add(face.winding[1], geom.mul(face.plane.normal, 0.05))
+	}
+	split_concave(&doc, &d)
+	testing.expect(t, len(doc.world.brushes) >= 1)
+}

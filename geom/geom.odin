@@ -214,9 +214,10 @@ orient_winding :: proc(w: []Vec3, normal: Vec3) {
 
 // base_winding returns a quad that covers a large part of `plane`; clipping it
 // against the other planes of a brush yields the actual face polygon.
-base_winding :: proc(plane: Plane, radius: f64) -> [dynamic]Vec3 {
+base_winding :: proc(plane: Plane, radius: f64, around := VEC3_ZERO) -> [dynamic]Vec3 {
 	u, v := plane_basis(plane.normal)
-	o := plane_origin(plane)
+	// The point of the plane closest to `around`.
+	o := sub(around, mul(plane.normal, plane_distance(plane, around)))
 	out := make([dynamic]Vec3, 0, 4)
 	append(&out, add(o, add(mul(u, -radius), mul(v, -radius))))
 	append(&out, add(o, add(mul(u, radius), mul(v, -radius))))
@@ -306,7 +307,7 @@ brush_face_winding :: proc(planes: []Plane, index: int, bounds: Aabb) -> [dynami
 	if index < 0 || index >= len(planes) {
 		return make([dynamic]Vec3, 0)
 	}
-	poly := base_winding(planes[index], radius)
+	poly := base_winding(planes[index], radius, aabb_center(bounds))
 	for plane, i in planes {
 		if i == index {
 			continue

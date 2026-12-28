@@ -94,8 +94,8 @@ on_plane :: proc(p: Piece, plane: geom.Plane) -> bool {
 }
 
 @(private = "file")
-best_cut :: proc(b: ^ir.Brush, pieces: []Piece) -> geom.Plane {
-	best, best_cost := b.faces[pieces[0].face].plane, max(int)
+best_cut :: proc(b: ^ir.Brush, pieces: []Piece) -> int {
+	best, best_cost := 0, max(int)
 	step := max(len(pieces) / SPLIT_CANDIDATES, 1)
 	for i := 0; i < len(pieces); i += step {
 		plane := b.faces[pieces[i].face].plane
@@ -111,7 +111,7 @@ best_cut :: proc(b: ^ir.Brush, pieces: []Piece) -> geom.Plane {
 			cut += high > SPLIT_EPSILON && low < -SPLIT_EPSILON ? 1 : 0
 		}
 		if cost := cut * 8 + abs(front - back); cost < best_cost {
-			best, best_cost = plane, cost
+			best, best_cost = i, cost
 		}
 	}
 	return best
@@ -119,11 +119,17 @@ best_cut :: proc(b: ^ir.Brush, pieces: []Piece) -> geom.Plane {
 
 @(private = "file")
 divide :: proc(b: ^ir.Brush, pieces: []Piece, path: ^[dynamic]geom.Plane, regions: ^[dynamic][]geom.Plane) {
-	plane := best_cut(b, pieces)
+	cut := best_cut(b, pieces)
+	plane := b.faces[pieces[cut].face].plane
 	front, back: [dynamic]Piece
 	defer delete(front)
 	defer delete(back)
-	for p in pieces {
+	for p, i in pieces {
+		// The polygon that cuts is used up even when its corners stray from its plane;
+		// otherwise it would come back for ever.
+		if i == cut {
+			continue
+		}
 		if on_plane(p, plane) {
 			// It bounds this cut, or, facing the other way, the space in front of it.
 			if geom.dot(b.faces[p.face].plane.normal, plane.normal) < 0 {
