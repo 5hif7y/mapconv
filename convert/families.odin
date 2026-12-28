@@ -277,6 +277,12 @@ from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^
 			}
 		}
 	}
+	for &patch in doc.patches {
+		if tool, ok := profile.family_tool_from_source(f, patch.material); ok {
+			patch.material = tool
+			changed += 1
+		}
+	}
 	if changed > 0 {
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler textures renamed to the target's", changed))
 	}

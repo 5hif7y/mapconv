@@ -88,15 +88,13 @@ its model's leaves.
 | embedded pakfile (textures) | not extracted |
 | entity brush origins | brush planes are used as stored (world space) |
 
-Measured on the bundled examples (2026-11, this machine, one thread):
+Measured (brushes and faces on 2026-12-28, time in 2026-11, one thread):
 
 | Map | Brushes | Faces | Time | Notes |
 | --- | --- | --- | --- | --- |
-| `cs_assault.bsp` | 1737 | 10 535 | 0.5 s | 890 entities |
-| `de_dust2.bsp` | 1992 | 12 068 | 0.7 s | 69 displacements, 269 sides with mixed textures resolved by largest face |
+| `de_dust2.bsp` | 2066 | 12 498 | 0.7 s | 69 displacements, 269 sides with mixed textures resolved by largest face |
 
-Both maps are larger in `mapconv` terms than the source leaves suggest because a
-few leaves produce fewer than four usable planes; those are counted in
+A few leaves produce fewer than four usable planes; those are counted in
 `bsp.leafs-skipped`.
 
 ## Pipeline

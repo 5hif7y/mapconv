@@ -295,3 +295,62 @@ on_same_plane :: proc(a, b: ^ir.Face) -> bool {
 	}
 	return true
 }
+
+// GOLDSRC_CORNERS leaves room under the 28 or so corners a polygon may have in the compiler,
+// which adds more where other solids touch it.
+GOLDSRC_CORNERS :: 20
+
+// split_round_solids halves the solids with a side of too many corners, such as columns.
+split_round_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	cut := 0
+	owner :: proc(doc: ^ir.Document, list: ^[dynamic]int, cut: ^int) {
+		for at := 0; at < len(list); at += 1 {
+			round: ^ir.Face
+			for &face in doc.brushes[list[at]].faces {
+				if len(face.winding) > GOLDSRC_CORNERS {
+					round = &face
+					break
+				}
+			}
+			if round == nil {
+				continue
+			}
+			a, b := round.winding[0], round.winding[len(round.winding) / 2]
+			normal, ok := geom.normalize(geom.cross(round.plane.normal, geom.sub(b, a)))
+			if !ok {
+				continue
+			}
+			whole := doc.brushes[list[at]]
+			halves: [2]ir.Brush
+			for &half, side in halves {
+				n := side == 0 ? normal : geom.neg(normal)
+				half = whole
+				half.faces = make([dynamic]ir.Face, 0, len(whole.faces) + 1)
+				for face in whole.faces {
+					append(&half.faces, ir.make_face(face.plane, face.uv, face.material))
+				}
+				append(&half.faces, ir.make_face({n, geom.dot(n, a)}, quake.classic_projection(n, {0, 0}, 0, {1, 1}), "null"))
+				ir.derive_windings(&half)
+				for k := len(half.faces) - 1; k >= 0; k -= 1 {
+					if len(half.faces[k].winding) < 3 {
+						ordered_remove(&half.faces, k)
+					}
+				}
+			}
+			if len(halves[0].faces) < 4 || len(halves[1].faces) < 4 {
+				continue
+			}
+			doc.brushes[list[at]] = halves[0]
+			append(list, ir.add_brush(doc, halves[1]))
+			cut^ += 1
+			at -= 1 // a half may still be too round
+		}
+	}
+	owner(doc, &doc.world.brushes, &cut)
+	for &e in doc.entities {
+		owner(doc, &e.brushes, &cut)
+	}
+	if cut > 0 {
+		diag.info(dg, "convert.round-solids", fmt.aprintf("%d cut(s) through solids with a side of more than %d corners", cut, GOLDSRC_CORNERS))
+	}
+}

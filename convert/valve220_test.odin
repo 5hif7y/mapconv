@@ -1,5 +1,6 @@
 package convert
 
+import "core:math"
 import "core:strings"
 import "core:testing"
 import "../diag"
@@ -68,4 +69,43 @@ test_goldsrc_gets_boxes_for_splinters_and_no_sky_in_doors :: proc(t: ^testing.T)
 	testing.expect_value(t, doc.brushes[3].faces[4].material, "null")
 	testing.expect_value(t, doc.brushes[3].faces[0].material, "wall")
 	testing.expect_value(t, doc.brushes[4].faces[4].material, "null")
+}
+
+@(test)
+test_a_column_is_halved_until_its_caps_are_small :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Quake3_MAP, frame_of(.Quake3_MAP))
+	d := diag.init()
+	b := ir.make_brush("b", .Add)
+	for i in 0 ..< 48 {
+		a := f64(i) / 48 * math.TAU
+		append(&b.faces, ir.make_face({{math.cos(a), math.sin(a), 0}, 64}, ir.default_tex_projection(), "wall"))
+	}
+	append(&b.faces, ir.make_face({{0, 0, 1}, 64}, ir.default_tex_projection(), "cap"), ir.make_face({{0, 0, -1}, 0}, ir.default_tex_projection(), "cap"))
+	ir.derive_windings(&b)
+	whole := geom.polygon_area(b.faces[48].winding[:])
+	append(&doc.world.brushes, ir.add_brush(&doc, b))
+	split_round_solids(&doc, &d)
+	area := 0.0
+	for i in doc.world.brushes {
+		for &face in doc.brushes[i].faces {
+			testing.expect(t, len(face.winding) <= GOLDSRC_CORNERS)
+			area += face.plane.normal.z > 0.5 ? geom.polygon_area(face.winding[:]) : 0
+		}
+	}
+	testing.expect(t, len(doc.world.brushes) >= 4 && abs(area - whole) < 1e-3)
+}
+
+@(test)
+test_a_wide_curve_is_cut_where_its_pieces_meet :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Doom3_MAP, frame_of(.Doom3_MAP))
+	d := diag.init()
+	p := ir.Patch{width = 65, height = 3, material = "wall"}
+	for i in 0 ..< 65 * 3 {
+		append(&p.points, ir.Patch_Point{position = {f64(i % 65), f64(i / 65), 0}})
+	}
+	append(&doc.world.patches, ir.add_patch(&doc, p))
+	split_patches(&doc, &d)
+	testing.expect_value(t, len(doc.world.patches), 3)
+	last := &doc.patches[doc.world.patches[2]]
+	testing.expect(t, last.width == 5 && last.points[0].position.x == 60 && last.points[4].position.x == 64)
 }

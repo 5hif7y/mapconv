@@ -26,16 +26,16 @@ does not count as equal; the section below lists those.
 | From \ to | Source 1 | GoldSrc | Quake 3 family | Doom 3 | Unreal 3 | Call of Duty | CoD 4, Black Ops | S.T.A.L.K.E.R. |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | *written as* | `.vmf` | `.map` Valve 220 | `.map` | `.map` version 2 | `.t3d` | `.map` | - | - |
-| Source 1 (CSSO) | read back 54/54 so far | read back 54/54 so far | read back 54/54 so far | read back 54/54 so far | read back 55/55 so far | untested | - | - |
-| GoldSrc (Half-Life) | **built** 124/125, read back 125/125 | **built** sample 31, read back 125/125 | **built** sample 1, read back 125/125 | read back 125/125 | read back 125/125 | untested | - | - |
-| Quake 3 | **built** 36/36, read back 36/36 | **built** sample 4, read back 36/36 | **built** 36/36, read back 36/36 | read back 36/36 | read back 36/36 | untested | - | - |
+| Source 1 (CSSO) | read back 83/83 | read back 83/83 | read back 83/83 | read back 83/83 | read back 83/83 | untested | - | - |
+| GoldSrc (Half-Life) | **built** 124/125, read back 125/125 | **built** 124/125, read back 125/125 | **built** 125/125, read back 125/125 | read back 125/125 | read back 125/125 | untested | - | - |
+| Quake 3 | **built** 36/36, read back 36/36 | **built** 36/36, read back 36/36 | **built** 36/36, read back 36/36 | read back 36/36 | read back 36/36 | untested | - | - |
 | RTCW | **built** 47/47, read back 47/47 | read back 47/47 | **built** 47/47, read back 47/47 | read back 47/47 | read back 47/47 | untested | - | - |
-| F.A.K.K. 2 | **built** 30/30, read back 30/30 | **built** sample 4, read back 30/30 | **built** 30/30, read back 30/30 | read back 30/30 | read back 30/30 | untested | - | - |
+| F.A.K.K. 2 | **built** 30/30, read back 30/30 | **built** 27/30, read back 30/30 | **built** 30/30, read back 30/30 | read back 30/30 | read back 30/30 | untested | - | - |
 | Enemy Territory | **built** 5/6, read back 6/6 | read back 6/6 | **built** 5/6, read back 6/6 | read back 6/6 | read back 6/6 | untested | - | - |
-| Jedi Academy | **built** 51/57, read back 57/57 | read back 54/57 | **built** 53/55 so far, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
-| Doom 3 BFG | **built** 59/60, read back 60/60 | **built** sample 2 of 4, read back 60/60 | read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
-| Call of Duty | **built** 36/49, read back 49/49 | read back 49/49 | **built** sample 1, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
-| Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
+| Jedi Academy | **built** 51/57, read back 57/57 | read back 54/57 | **built** 54/57, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
+| Doom 3 BFG | **built** 59/60, read back 60/60 | **built** 17/31 so far, read back 60/60 | **built** 60/60, read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
+| Call of Duty | **built** 36/49, read back 49/49 | read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
+| Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 45/45 so far, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
 | CoD 4, Black Ops | - | - | - | - | - | - | - | - |
 | S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | entities only 30 | entities only 30 | entities only 30 | untested | - | - |
 
@@ -58,12 +58,14 @@ does not count as equal; the section below lists those.
 | Unreal 3 | all | 7 | sound and lobby sublevels with neither solids nor placed actors |
 | Unreal 3 | Unreal 3 | 12 | sides moved by up to 0.09 units, 2 units in `city05` |
 | Unreal 3 | all but Unreal 3 | 71 solids in 26 levels | concave brushes that do not close a volume keep their planes and lose their shape (`convert.concave-open`); 252 others are divided |
-| Enemy Territory, Jedi Academy | Quake 3 family | `oasis`, `duel8`, `ffa2` | `q3map2` had not finished after 170 seconds |
+| Enemy Territory, Jedi Academy | Quake 3 family | `oasis`, `duel8`, `ffa2`, `yavin1b` | `q3map2` had not finished after 170 seconds |
 | Jedi Academy | GoldSrc | `duel4`, `ffa2`, `ffa4` | up to 21 faces off by 0.1 to 1.4 texels |
 | Jedi Academy | Quake 3 family | `siege_hoth` | 2 faces off by 5.4 texels |
 | Call of Duty | Unreal 3 | `dam` | 2 sides moved by 0.02 units |
 | Doom 3 BFG | Doom 3 | `comm1`, `d3ctf3` | 13 faces whose texture the author repeats thousands of times. `comm1` also fails for the Quake 3 family |
-| Doom 3 BFG | GoldSrc | `deltax`, `le_hell` | too many moving objects; sky in a moving object, corrected since and not run again |
+| Doom 3 BFG | GoldSrc | 14 of 31 | most have more moving objects than the compiler takes (`MAX_MAP_MODELS`) |
+| F.A.K.K. 2 | GoldSrc | `cliff1`, `swamp3`, `under` | more collision nodes than the format holds (`MAX_MAP_CLIPNODES`) |
+| GoldSrc | GoldSrc | `rocket_frenzy` | the same limit: its solids are rebuilt, not the author's |
 | Doom 3 BFG | Unreal 3 | `d3xpdm3` | one face with a stretched texture |
 
 ## What each target cannot hold

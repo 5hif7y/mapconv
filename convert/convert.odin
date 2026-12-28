@@ -459,6 +459,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		map_entity_properties(&res.doc, prof, properties_for, &res.diagnostics)
 	}
 	if crossing && target_family != nil {
+		bring_logic_inside(&res.doc, &res.diagnostics)
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
@@ -593,7 +594,9 @@ bring_logic_inside :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	}
 	moved := 0
 	for &e in doc.entities {
-		if (strings.has_prefix(e.class_name, "logic_") || strings.has_prefix(e.class_name, "math_") || e.class_name == "multisource") && len(e.brushes) == 0 {
+		// Doom 3's compiler skips what is marked "noflood"; no other one knows the mark.
+		outside, _ := ir.property_string(e.props[:], "noflood")
+		if (strings.has_prefix(e.class_name, "logic_") || strings.has_prefix(e.class_name, "math_") || e.class_name == "multisource" || outside == "1") && len(e.brushes) + len(e.patches) == 0 {
 			e.origin = inside
 			moved += 1
 		}
@@ -677,7 +680,11 @@ fit_target :: proc(res: ^Result) {
 		}
 	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
 		displacements_to_patches(doc, dg)
+		if res.target_format == .Quake3_MAP {
+			split_patches(doc, dg)
+		}
 		if res.target_format == .Valve_220 {
+			split_round_solids(doc, dg)
 			remove_splinters(doc, dg)
 			single_sides(doc, dg)
 			one_content(doc, dg)

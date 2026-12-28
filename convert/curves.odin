@@ -559,3 +559,48 @@ wedge :: proc(corners: [3]geom.Vec3, thickness: f64, material: string) -> (brush
 	ir.derive_windings(&brush)
 	return brush, true
 }
+
+// QUAKE3_PATCH is the widest curve q3map2 reads.
+QUAKE3_PATCH :: 31
+
+// split_patches cuts wide curves at the points two pieces share, which changes nothing.
+split_patches :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	cut := 0
+	owner :: proc(doc: ^ir.Document, list: ^[dynamic]int, cut: ^int) {
+		out := make([dynamic]int, 0, len(list))
+		for number in list {
+			whole := doc.patches[number]
+			append(&out, number)
+			if whole.width <= QUAKE3_PATCH && whole.height <= QUAKE3_PATCH {
+				continue
+			}
+			cut^ += 1
+			first := true
+			for y := 0; y < whole.height - 1; y += QUAKE3_PATCH - 1 {
+				for x := 0; x < whole.width - 1; x += QUAKE3_PATCH - 1 {
+					piece := whole
+					piece.width = min(QUAKE3_PATCH, whole.width - x)
+					piece.height = min(QUAKE3_PATCH, whole.height - y)
+					piece.points = make([dynamic]ir.Patch_Point, 0, piece.width * piece.height)
+					for row in y ..< y + piece.height {
+						append(&piece.points, ..whole.points[row * whole.width + x:][:piece.width])
+					}
+					if first {
+						doc.patches[number] = piece
+						first = false
+					} else {
+						append(&out, ir.add_patch(doc, piece))
+					}
+				}
+			}
+		}
+		list^ = out
+	}
+	owner(doc, &doc.world.patches, &cut)
+	for &e in doc.entities {
+		owner(doc, &e.patches, &cut)
+	}
+	if cut > 0 {
+		diag.info(dg, "convert.wide-curves", fmt.aprintf("%d curve(s) with more than %d points on a side were cut in equal ones", cut, QUAKE3_PATCH))
+	}
+}

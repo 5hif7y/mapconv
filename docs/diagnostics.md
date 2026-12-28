@@ -144,6 +144,8 @@ entity id, `world.solid[3].side[2]`) and a source location for parsed text.
 | `convert.splinters` | GoldSrc: solids too thin for its compiler became invisible boxes or were left out |
 | `convert.repeated-sides` | GoldSrc: sides that repeat a plane or never touch their solid were left out |
 | `convert.clip-solids`, `convert.sky-solids`, `convert.sky-objects` | GoldSrc: a solid has a single content, so mixed ones became what most of them was |
+| `convert.round-solids` | GoldSrc: solids with a side of more than 20 corners were cut in halves |
+| `convert.wide-curves` | Quake 3: curves with more than 31 points on a side were cut where their pieces meet |
 | `convert.concave-open` | a concave brush does not close a volume, so its shape is lost outside Unreal |
 | `convert.unsupported-source`, `convert.unsupported-target` | no adapter for that format |
 | `convert.transform` | the frame/unit transform that was applied |
