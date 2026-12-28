@@ -1,11 +1,12 @@
-// Package cod4zone reads the level inside a compiled Call of Duty 4 zone (`.ff`, version 5):
-// its solids, its collision triangles and its entities.
+// Package codzone reads the level inside a compiled zone (`.ff`) of Call of Duty 4 (version 5)
+// or Black Ops (version 473): its solids, its collision triangles and its entities.
 //
 // A zone is the game's memory, deflated: thousands of records one behind the other, and
 // nothing says how long each is. The game walks them all in order. This reader goes straight
 // to the collision world, which has a shape nothing else in a zone has, and checks what it
-// finds against itself. docs/COD4_ZONE_SPEC.md has the records and what was measured.
-package cod4zone
+// finds against itself. docs/COD4_ZONE_SPEC.md and
+// docs/T5_ZONE_SPEC.md have the records and what was measured.
+package codzone
 
 import "core:bytes"
 import "core:compress/zlib"
@@ -14,14 +15,11 @@ import "../bin"
 import "../geom"
 
 SIGNATURE :: "IWffu100"
-VERSION :: 5
 
 // INLINE marks a pointer whose target comes next in the file; INLINE_KEPT, the same and
 // the game keeps the pointer for later. Any other value that is not 0 is a place in memory.
 INLINE :: 0xFFFFFFFF
 INLINE_KEPT :: 0xFFFFFFFE
-
-WORLD_SIZE :: 284
 
 Table :: enum {
 	Static_Models,
@@ -34,6 +32,8 @@ Table :: enum {
 	Leaf_Brush_Nodes,
 	Leaf_Surfaces,
 	Vertices,
+	Brush_Vertices,
+	Corner_Indices,
 	Triangles,
 	Walkable_Edges,
 	Borders,
@@ -44,7 +44,26 @@ Table :: enum {
 	Visibility,
 }
 
-STRIDE := [Table]int {
+// Layout says where a version of the game has each thing. The tables follow the collision
+// world in the order of Table.
+Layout :: struct {
+	version:       u32,
+	name:          string,
+	size:          int, // of the collision world
+	// count and pointer are places in it, 0 for a table this version has not. Triangles are
+	// counted once for the two tables that depend on them.
+	count:         [Table]int,
+	pointer:       [Table]int,
+	stride:        [Table]int,
+	cluster_bytes: int,
+	entities:      int,
+	// Where a tree has its material, its count of children and the first of them.
+	tree:          [3]int,
+	// named: brushes say which material each side has. Without it they only say its flags.
+	named:         bool,
+}
+
+STRIDE :: [Table]int {
 	.Static_Models    = 80,
 	.Materials        = 72,
 	.Sides            = 12,
@@ -55,6 +74,8 @@ STRIDE := [Table]int {
 	.Leaf_Brush_Nodes = 20,
 	.Leaf_Surfaces    = 4,
 	.Vertices         = 12,
+	.Brush_Vertices   = 12,
+	.Corner_Indices   = 2,
 	.Triangles        = 6,
 	.Walkable_Edges   = 4,
 	.Borders          = 28,
@@ -65,10 +86,60 @@ STRIDE := [Table]int {
 	.Visibility       = 1,
 }
 
+STRIDE_BLACK_OPS :: [Table]int {
+	.Static_Models    = 80,
+	.Materials        = 72,
+	.Sides            = 12,
+	.Edges            = 1,
+	.Nodes            = 8,
+	.Leafs            = 44,
+	.Leaf_Brushes     = 2,
+	.Leaf_Brush_Nodes = 20,
+	.Leaf_Surfaces    = 4,
+	.Vertices         = 12,
+	.Brush_Vertices   = 12,
+	.Corner_Indices   = 2,
+	.Triangles        = 6,
+	.Walkable_Edges   = 4,
+	.Borders          = 28,
+	.Partitions       = 20,
+	.Trees            = 32,
+	.Models           = 72,
+	.Brushes          = 96,
+	.Visibility       = 1,
+}
+
+LAYOUTS := [?]Layout {
+	{
+		version = 5,
+		name = "Call of Duty 4",
+		size = 284,
+		count = #partial {.Static_Models = 16, .Materials = 24, .Sides = 32, .Edges = 40, .Nodes = 48, .Leafs = 56, .Leaf_Brush_Nodes = 64, .Leaf_Brushes = 72, .Leaf_Surfaces = 80, .Vertices = 88, .Triangles = 96, .Borders = 108, .Partitions = 116, .Trees = 124, .Models = 132, .Brushes = 140, .Visibility = 148},
+		pointer = #partial {.Static_Models = 20, .Materials = 28, .Sides = 36, .Edges = 44, .Nodes = 52, .Leafs = 60, .Leaf_Brush_Nodes = 68, .Leaf_Brushes = 76, .Leaf_Surfaces = 84, .Vertices = 92, .Triangles = 100, .Walkable_Edges = 104, .Borders = 112, .Partitions = 120, .Trees = 128, .Models = 136, .Brushes = 144, .Visibility = 156},
+		stride = STRIDE,
+		cluster_bytes = 152,
+		entities = 164,
+		tree = {24, 26, 28},
+		named = true,
+	},
+	{
+		version = 473,
+		name = "Black Ops",
+		size = 332,
+		count = #partial {.Static_Models = 16, .Materials = 24, .Sides = 32, .Nodes = 40, .Leafs = 48, .Leaf_Brush_Nodes = 56, .Leaf_Brushes = 64, .Leaf_Surfaces = 72, .Vertices = 80, .Brush_Vertices = 88, .Corner_Indices = 96, .Triangles = 104, .Borders = 116, .Partitions = 124, .Trees = 132, .Models = 140, .Brushes = 148, .Visibility = 156},
+		pointer = #partial {.Static_Models = 20, .Materials = 28, .Sides = 36, .Nodes = 44, .Leafs = 52, .Leaf_Brush_Nodes = 60, .Leaf_Brushes = 68, .Leaf_Surfaces = 76, .Vertices = 84, .Brush_Vertices = 92, .Corner_Indices = 100, .Triangles = 108, .Walkable_Edges = 112, .Borders = 120, .Partitions = 128, .Trees = 136, .Models = 144, .Brushes = 152, .Visibility = 164},
+		stride = STRIDE_BLACK_OPS,
+		cluster_bytes = 160,
+		entities = 172,
+		tree = {12, 14, 28},
+	},
+}
+
 PLANE_SIZE :: 20
 
 World :: struct {
 	data:         []u8, // the inflated zone
+	layout:       ^Layout,
 	at:           int, // the collision world in it
 	start:        [Table]int,
 	count:        [Table]int,
@@ -82,20 +153,34 @@ World :: struct {
 	entity_text:  string,
 }
 
+// layout_of returns nil for a file that is not a zone of a version known here.
+layout_of :: proc(data: []u8) -> ^Layout {
+	if len(data) < 12 || string(data[:8]) != SIGNATURE {
+		return nil
+	}
+	for &l in LAYOUTS {
+		if l.version == bin.u32_at(data, 8) {
+			return &l
+		}
+	}
+	return nil
+}
+
 detect :: proc(data: []u8) -> bool {
-	return len(data) >= 12 && string(data[:8]) == SIGNATURE && bin.u32_at(data, 8) == VERSION
+	return layout_of(data) != nil
 }
 
 // open inflates a zone and finds its level. reason says what is wrong, or is empty.
 open :: proc(file: []u8) -> (w: World, reason: string) {
-	if !detect(file) {
-		return w, "not a Call of Duty 4 zone of version 5"
+	layout := layout_of(file)
+	if layout == nil {
+		return w, "not a zone of Call of Duty 4 (version 5) or Black Ops (version 473)"
 	}
 	buffer: bytes.Buffer
 	if err := zlib.inflate(file[12:], &buffer); err != nil {
 		return w, "the zone does not inflate"
 	}
-	return read(buffer.buf[:])
+	return read(buffer.buf[:], layout)
 }
 
 destroy :: proc(w: ^World) {
@@ -104,10 +189,10 @@ destroy :: proc(w: ^World) {
 }
 
 // read finds the level in an inflated zone.
-read :: proc(zone: []u8) -> (w: World, reason: string) {
-	w.data = zone
-	for at := 0; at + WORLD_SIZE <= len(zone); at += 1 {
-		if !looks_like_world(zone, at) {
+read :: proc(zone: []u8, layout: ^Layout) -> (w: World, reason: string) {
+	w.data, w.layout = zone, layout
+	for at := 0; at + layout.size <= len(zone); at += 1 {
+		if !looks_like_world(zone, at, layout) {
 			continue
 		}
 		w.at = at
@@ -120,78 +205,75 @@ read :: proc(zone: []u8) -> (w: World, reason: string) {
 	return w, "no collision world: this zone is not a level"
 }
 
-// looks_like_world knows the collision world by its pointers: a dozen of its tables come
-// right behind it, each announced by a count and the inline mark.
-looks_like_world :: proc(d: []u8, at: int) -> bool {
-	if d[at + 28] != 0xFF || d[at + 36] != 0xFF || d[at + 144] != 0xFF {
+// looks_like_world knows the collision world by its pointers: its tables come right behind
+// it, each announced by a count and the inline mark. A table with a count of 0 has none.
+looks_like_world :: proc(d: []u8, at: int, l: ^Layout) -> bool {
+	if d[at + l.pointer[.Nodes]] != 0xFF || d[at + l.pointer[.Leafs]] != 0xFF || d[at + l.pointer[.Brushes]] != 0xFF {
 		return false
 	}
-	for o in ([?]int{28, 36, 44, 52, 60, 68, 76, 92, 100, 104, 128, 136, 144}) {
-		if bin.u32_at(d, at + o) != INLINE {
+	// No level goes without these.
+	for t in ([?]Table{.Materials, .Nodes, .Leafs, .Leaf_Brushes, .Leaf_Brush_Nodes, .Models, .Brushes}) {
+		if bin.u32_at(d, at + l.pointer[t]) != INLINE {
 			return false
 		}
 	}
-	for o in ([?]int{8, 24, 32, 40, 48, 56, 64, 72, 88, 96, 124, 132}) {
-		if n := bin.i32_at(d, at + o); n <= 0 || n > 1 << 24 {
+	for t in Table {
+		if l.count[t] == 0 || t == .Brushes || t == .Visibility {
+			continue
+		}
+		n, to := bin.i32_at(d, at + l.count[t]), bin.u32_at(d, at + l.pointer[t])
+		if n < 0 || n > 1 << 24 || (n > 0) != (to == INLINE) {
 			return false
 		}
 	}
-	return bin.u16_at(d, at + 140) > 0 && bin.u32_at(d, at + 164) >= INLINE_KEPT
+	planes := bin.i32_at(d, at + 8)
+	return planes > 0 && planes < 1 << 24 && bin.u16_at(d, at + l.count[.Brushes]) > 0 && bin.u32_at(d, at + l.entities) >= INLINE_KEPT
 }
 
 lay_out :: proc(w: ^World) -> bool {
-	d := w.data
-	o := w.at + WORLD_SIZE
-	n :: proc(w: ^World, field: int) -> int {
-		return max(0, bin.int_at(w.data, w.at + field))
-	}
-	take :: proc(w: ^World, o: ^int, t: Table, count: int) -> bool {
-		w.start[t], w.count[t] = o^, count
-		o^ += count * STRIDE[t]
-		return o^ <= len(w.data)
-	}
-	w.plane_count = n(w, 8)
+	d, l := w.data, w.layout
+	o := w.at + l.size
+	w.plane_count = bin.int_at(d, w.at + 8)
 	w.plane_base = int(bin.u32_at(d, w.at + 12))
-	if u32(w.plane_base) == INLINE {
-		o += w.plane_count * PLANE_SIZE
+	if u32(w.plane_base) >= INLINE_KEPT {
+		return false // never seen: pointers to the planes could not be told apart
 	}
-	triangles := n(w, 96)
-	take(w, &o, .Static_Models, n(w, 16)) or_return
-	take(w, &o, .Materials, n(w, 24)) or_return
-	take(w, &o, .Sides, n(w, 32)) or_return
-	take(w, &o, .Edges, n(w, 40)) or_return
-	take(w, &o, .Nodes, n(w, 48)) or_return
-	take(w, &o, .Leafs, n(w, 56)) or_return
-	take(w, &o, .Leaf_Brushes, n(w, 72)) or_return
-	take(w, &o, .Leaf_Brush_Nodes, n(w, 64)) or_return
-	// A node of leaves either points into the table above or brings its own list, which
-	// comes behind all the nodes.
-	w.lists = make([]int, w.count[.Leaf_Brush_Nodes])
 	lowest := max(int)
-	for i in 0 ..< len(w.lists) {
-		at := place(w, .Leaf_Brush_Nodes, i)
-		count, to := int(bin.i16_at(d, at + 2)), bin.u32_at(d, at + 8)
-		if count <= 0 {
+	for t in Table {
+		n := l.count[t] == 0 ? 0 : max(0, bin.int_at(d, w.at + l.count[t]))
+		#partial switch t {
+		case .Walkable_Edges:
+			n = (3 * w.count[.Triangles] + 31) / 32
+		case .Brushes:
+			n = int(bin.u16_at(d, w.at + l.count[t]))
+		case .Visibility:
+			n = bin.u32_at(d, w.at + l.pointer[t]) >= INLINE_KEPT ? n * max(0, bin.int_at(d, w.at + l.cluster_bytes)) : 0
+		}
+		w.start[t], w.count[t] = o, n
+		o += n * l.stride[t]
+		if n < 0 || o > len(d) {
+			return false
+		}
+		if t != .Leaf_Brush_Nodes {
 			continue
 		}
-		if to >= INLINE_KEPT {
-			w.lists[i] = o
-			o += 2 * count
-		} else {
-			lowest = min(lowest, int(to))
+		// A node of leaves either points into the table of leaf brushes or brings its own
+		// list, which comes behind all the nodes.
+		w.lists = make([]int, n)
+		for i in 0 ..< n {
+			at := place(w, .Leaf_Brush_Nodes, i)
+			count, to := int(bin.i16_at(d, at + 2)), bin.u32_at(d, at + 8)
+			if count <= 0 {
+				continue
+			}
+			if to >= INLINE_KEPT {
+				w.lists[i] = o
+				o += 2 * count
+			} else {
+				lowest = min(lowest, int(to))
+			}
 		}
 	}
-	take(w, &o, .Leaf_Surfaces, n(w, 80)) or_return
-	take(w, &o, .Vertices, n(w, 88)) or_return
-	take(w, &o, .Triangles, triangles) or_return
-	take(w, &o, .Walkable_Edges, (3 * triangles + 31) / 32) or_return
-	take(w, &o, .Borders, n(w, 108)) or_return
-	take(w, &o, .Partitions, n(w, 116)) or_return
-	take(w, &o, .Trees, n(w, 124)) or_return
-	take(w, &o, .Models, n(w, 132)) or_return
-	take(w, &o, .Brushes, int(bin.u16_at(d, w.at + 140))) or_return
-	visible := bin.u32_at(d, w.at + 156) >= INLINE_KEPT ? n(w, 148) * n(w, 152) : 0
-	take(w, &o, .Visibility, visible) or_return
 
 	// The sides of the brushes fill the table of sides exactly, which tells where in
 	// memory it starts.
@@ -204,7 +286,7 @@ lay_out :: proc(w: ^World) -> bool {
 	end := 0
 	for i in 0 ..< w.count[.Brushes] {
 		if b := brush(w, i); b.sides > 0 {
-			end = max(end, (b.first_side - w.side_base) / STRIDE[.Sides] + b.sides)
+			end = max(end, (b.first_side - w.side_base) / w.layout.stride[.Sides] + b.sides)
 		}
 	}
 	if end != w.count[.Sides] {
@@ -249,10 +331,6 @@ lay_out :: proc(w: ^World) -> bool {
 // find_planes looks for the table of planes, which an earlier record of the zone brought:
 // that many unit vectors in a row, and every side of every brush has to touch its brush.
 find_planes :: proc(w: ^World) -> bool {
-	if u32(w.plane_base) == INLINE {
-		w.planes, w.plane_base = w.at + WORLD_SIZE, 0
-		return false // never seen: pointers to it could not be told apart
-	}
 	d := w.data
 	is_plane :: proc(d: []u8, o: int) -> bool {
 		if d[o + 16] > 3 || d[o + 17] > 7 || d[o + 18] != 0 || d[o + 19] != 0 {
@@ -309,7 +387,7 @@ sides_touch :: proc(w: ^World) -> bool {
 }
 
 place :: proc(w: ^World, t: Table, i: int) -> int {
-	return w.start[t] + i * STRIDE[t]
+	return w.start[t] + i * w.layout.stride[t]
 }
 
 Material :: struct {
@@ -325,12 +403,18 @@ material :: proc(w: ^World, i: int) -> Material {
 	return {bin.text_at(w.data[o:][:64]), bin.u32_at(w.data, o + 64), bin.u32_at(w.data, o + 68)}
 }
 
+// Substance is what a side is made of: a material, or only flags when it is -1.
+Substance :: struct {
+	material:          int,
+	surface, contents: u32,
+}
+
 Brush :: struct {
 	mins, maxs:        [3]f64,
 	contents:          u32,
 	sides, first_side: int,
-	// box is the material of the six sides of the box: the lower three, then the upper.
-	box:               [6]int,
+	// box is what the six sides of the box are made of: the lower three, then the upper.
+	box:               [6]Substance,
 }
 
 brush :: proc(w: ^World, i: int) -> (b: Brush) {
@@ -339,21 +423,26 @@ brush :: proc(w: ^World, i: int) -> (b: Brush) {
 	b.maxs, b.sides = bin.vec3_at(w.data, o + 16), bin.int_at(w.data, o + 28)
 	b.first_side = int(bin.u32_at(w.data, o + 32))
 	for &m, k in b.box {
-		m = int(bin.i16_at(w.data, o + 36 + 2 * k))
+		if w.layout.named {
+			m = {material = int(bin.i16_at(w.data, o + 36 + 2 * k))}
+		} else {
+			m = {-1, bin.u32_at(w.data, o + 60 + 4 * k), bin.u32_at(w.data, o + 36 + 4 * k)}
+		}
 	}
 	return
 }
 
 // side returns one of the sides of a brush that do not belong to its box.
-side :: proc(w: ^World, b: Brush, i: int) -> (p: geom.Plane, material: int, ok: bool) {
-	o := place(w, .Sides, (b.first_side - w.side_base) / STRIDE[.Sides] + i)
+side :: proc(w: ^World, b: Brush, i: int) -> (p: geom.Plane, of: Substance, ok: bool) {
+	o := place(w, .Sides, (b.first_side - w.side_base) / w.layout.stride[.Sides] + i)
 	number := int(bin.u32_at(w.data, o)) - w.plane_base
 	if number < 0 || number % PLANE_SIZE != 0 || number / PLANE_SIZE >= w.plane_count {
 		return
 	}
 	at := w.planes + number
 	n := bin.vec3_at(w.data, at)
-	return {{n.x, n.y, n.z}, f64(bin.f32_at(w.data, at + 12))}, bin.int_at(w.data, o + 4), true
+	of = w.layout.named ? {material = bin.int_at(w.data, o + 4)} : {-1, bin.u32_at(w.data, o + 8), bin.u32_at(w.data, o + 4)}
+	return {{n.x, n.y, n.z}, f64(bin.f32_at(w.data, at + 12))}, of, true
 }
 
 Leaf :: struct {
@@ -395,7 +484,8 @@ Tree :: struct {
 
 tree :: proc(w: ^World, i: int) -> Tree {
 	o := place(w, .Trees, i)
-	return {int(bin.u16_at(w.data, o + 24)), int(bin.u16_at(w.data, o + 26)), bin.int_at(w.data, o + 28)}
+	at := w.layout.tree
+	return {int(bin.u16_at(w.data, o + at[0])), int(bin.u16_at(w.data, o + at[1])), bin.int_at(w.data, o + at[2])}
 }
 
 // partition returns a run of triangles.

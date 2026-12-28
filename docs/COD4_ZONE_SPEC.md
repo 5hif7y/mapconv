@@ -1,6 +1,6 @@
 # Call of Duty 4 levels inside a zone (`.ff`, version 5)
 
-Package `cod4zone` reads the level of a compiled zone of Call of Duty 4: solids, collision triangles
+Package `codzone` reads the level of a compiled zone of Call of Duty 4: solids, collision triangles
 and entities. Nothing here writes a zone. The drawn world, the textures and the models are not read.
 
 ## The file
@@ -78,11 +78,11 @@ Several trees can lead to the same triangles, so each triangle is taken once.
 
 | Loss | Code |
 | --- | --- |
-| the drawn world: textures have a default mapping, the terrain is the collision mesh | `cod4.drawing-not-read` |
-| placed models | `cod4.models-left-out` |
-| solids of a model without an entity | `cod4.unplaced-models` |
-| triangles in no tree | `cod4.triangles-left-out` |
-| brushes thinner than a sliver | `cod4.open-brush` |
+| the drawn world: textures have a default mapping, the terrain is the collision mesh | `zone.drawing-not-read` |
+| placed models | `zone.models-left-out` |
+| solids of a model without an entity | `zone.unplaced-models` |
+| triangles in no tree | `zone.triangles-left-out` |
+| brushes thinner than a sliver | `zone.open-brush` |
 
 ## Measured
 

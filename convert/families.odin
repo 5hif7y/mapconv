@@ -79,7 +79,7 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 			continue
 		}
 		if strings.has_prefix(entity.class_name, "info_player_") {
-			entity.origin.z -= f.spawn_height - LIFT
+			entity.origin.z -= spawn_height(doc, f) - LIFT
 		}
 		direction_to_source(&entity)
 		append(&kept, entity)
@@ -141,8 +141,18 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	}
 }
 
+// spawn_height is how far above the floor a map of this game puts its players. F.A.K.K. 2
+// stands them on their origin, unlike the rest of the family. Call of Duty drops them, from
+// anywhere between the floor and a few units up, so its places are taken as they are.
+spawn_height :: proc(doc: ^ir.Document, f: ^profile.Family) -> f64 {
+	if is_call_of_duty(doc) || strings.has_prefix(doc.metadata.variant, "fakk") {
+		return 0
+	}
+	return f.spawn_height
+}
+
 is_call_of_duty :: proc(doc: ^ir.Document) -> bool {
-	return doc.metadata.format == .CoD1_BSP || doc.metadata.format == .CoD4_Zone
+	return doc.metadata.format == .CoD1_BSP || doc.metadata.format == .CoD_Zone
 }
 
 // walls_by_contents reads what an invisible brush of a compiled map stops. The name of its

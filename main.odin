@@ -64,7 +64,7 @@ Supported formats:
   vmf   Source 1 Valve Map Format (text)
   bsp   compiled map (import only): Source 1, id Tech 3 (Quake 3, RTCW, ET, Jedi
         Academy, FAKK2), GoldSrc, Call of Duty; the signature decides
-  ff    Call of Duty 4 zone with a level (import only)
+  ff    zone with a level, of Call of Duty 4 or Black Ops (import only)
   bproc Doom 3 BFG compiled drawing (import only)
   level S.T.A.L.K.E.R. level, with its .geom, .cform and .spawn (import only)
   t3d   Unreal Engine 3 T3D text interchange
@@ -273,8 +273,8 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .CoD1_MAP, true
 	case "bsp3", "ibsp", "quake3-bsp":
 		return .Quake3_BSP, true
-	case "cod4", "ff":
-		return .CoD4_Zone, true
+	case "zone", "cod4", "blackops", "ff":
+		return .CoD_Zone, true
 	case "bsp59", "cod1-bsp":
 		return .CoD1_BSP, true
 	case "bsp30", "goldsrc-bsp":

@@ -365,7 +365,7 @@ FAMILY_COD1 := Family {
 	tool_dirs     = {"common/", "system/"},
 	sky           = "sky/pegasusday",
 	sky_words     = {"sky/", "skies/"},
-	spawn_height  = 24,
+	spawn_height  = 0,
 }
 
 FAMILY_GOLDSRC := Family {

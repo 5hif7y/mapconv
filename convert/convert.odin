@@ -15,7 +15,7 @@ import "../diag"
 import "../geom"
 import "../ir"
 import "../cod1bsp"
-import "../cod4zone"
+import "../codzone"
 import "../d4proc"
 import "../hlbsp"
 import "../q3bsp"
@@ -70,7 +70,7 @@ format_from_extension :: proc(path: string) -> ir.Format {
 	case strings.has_suffix(lower, ".ccmap"):
 		return .UE3_Package
 	case strings.has_suffix(lower, ".ff"):
-		return .CoD4_Zone
+		return .CoD_Zone
 	case strings.has_suffix(lower, ".map"):
 		return .Quake3_MAP
 	case strings.has_suffix(lower, ".bproc"):
@@ -176,7 +176,7 @@ engine_of :: proc(f: ir.Format) -> Engine {
 		return .Source
 	case .Valve_220, .GoldSrc_BSP:
 		return .GoldSrc
-	case .Quake3_MAP, .CoD1_MAP, .Quake3_BSP, .CoD1_BSP, .CoD4_Zone:
+	case .Quake3_MAP, .CoD1_MAP, .Quake3_BSP, .CoD1_BSP, .CoD_Zone:
 		return .IdTech3
 	case .Doom3_MAP, .Doom3_PROC:
 		return .IdTech4
@@ -199,7 +199,7 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 		return quake.frame_of(f)
 	case .GoldSrc_BSP:
 		return quake.frame_of(.Valve_220)
-	case .CoD1_BSP, .CoD4_Zone:
+	case .CoD1_BSP, .CoD_Zone:
 		return quake.frame_of(.Quake3_MAP)
 	case .Doom3_PROC:
 		return quake.frame_of(.Doom3_MAP)
@@ -236,8 +236,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		return cod1bsp.import_document(data, source_path)
-	case .CoD4_Zone:
-		return cod4zone.import_document(data, source_path)
+	case .CoD_Zone:
+		return codzone.import_document(data, source_path)
 	case .Doom3_PROC:
 		return d4proc.import_document(data, source_path)
 	case .XRay_Level:
@@ -396,8 +396,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		res.doc, res.diagnostics = cod1bsp.import_document(data, source_path)
-	case .CoD4_Zone:
-		res.doc, res.diagnostics = cod4zone.import_document(data, source_path)
+	case .CoD_Zone:
+		res.doc, res.diagnostics = codzone.import_document(data, source_path)
 	case .Doom3_PROC:
 		res.doc, res.diagnostics = d4proc.import_document(data, source_path)
 	case .XRay_Level:

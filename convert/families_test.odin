@@ -399,3 +399,22 @@ test_fog_is_no_wall_and_a_flame_lets_through :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(doc.entities), row.entities)
 	}
 }
+
+@(test)
+test_players_do_not_start_inside_the_floor :: proc(t: ^testing.T) {
+	Row :: struct {
+		format:  ir.Format,
+		variant: string,
+		height:  f64, // of the source's origin over the floor
+	}
+	for row in ([]Row{{.Quake3_BSP, "ibsp/46", 24}, {.Quake3_BSP, "fakk/12", 0}, {.CoD1_BSP, "", 0}, {.CoD_Zone, "iwff/5", 0}}) {
+		doc := ir.init_document(row.format, xform.id_tech_3())
+		doc.metadata.variant = row.variant
+		e := ir.make_entity("", "info_player_deathmatch")
+		e.origin.z = row.height
+		ir.add_entity(&doc, e)
+		d := diag.init()
+		to_source(&doc, family_of(.IdTech3), .IdTech3, &d)
+		testing.expect_value(t, doc.entities[0].origin.z, LIFT)
+	}
+}

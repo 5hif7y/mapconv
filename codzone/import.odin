@@ -1,4 +1,4 @@
-package cod4zone
+package codzone
 
 import "core:fmt"
 import "core:strings"
@@ -20,21 +20,24 @@ Builder :: struct {
 	d:         ^diag.Diagnostics,
 	materials: map[string]int,
 	open:      int,
+	// alike are the materials by their flags, for the version that names none in its brushes.
+	alike:     map[[2]u32]int,
+	unlike:    int, // sides whose flags no material has
 	// used are the triangles already imported: several trees share a run of them.
 	used:      []bool,
 }
 
 import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d: diag.Diagnostics) {
 	d = diag.init()
-	doc = ir.init_document(.CoD4_Zone, quake.frame_of(.Quake3_MAP))
+	doc = ir.init_document(.CoD_Zone, quake.frame_of(.Quake3_MAP))
 	doc.metadata.source_path = source_path
-	doc.metadata.variant = "iwff/5"
 	w, reason := open(data)
 	defer destroy(&w)
 	if reason != "" {
-		diag.err(&d, "cod4.zone", reason, source_path)
+		diag.err(&d, "zone.zone", reason, source_path)
 		return
 	}
+	doc.metadata.variant = fmt.aprintf("iwff/%d", w.layout.version)
 	build(&w, &doc, &d, source_path)
 	return
 }
@@ -45,9 +48,19 @@ build :: proc(w: ^World, doc: ^ir.Document, d: ^diag.Diagnostics, path: string) 
 	b.used = make([]bool, w.count[.Triangles])
 	defer delete(b.used)
 	doc.skies_known = true
+	doc.skies["sky"] = true
 	for i in 0 ..< w.count[.Materials] {
 		if m := material(w, i); m.surface & SKY != 0 {
 			doc.skies[material_name(m)] = true
+		}
+	}
+	defer delete(b.alike)
+	if !w.layout.named {
+		for i in 0 ..< w.count[.Materials] {
+			m := material(w, i)
+			if key := ([2]u32{m.surface, m.contents &~ CONTENTS_DETAIL}); key not_in b.alike {
+				b.alike[key] = i
+			}
 		}
 	}
 	// Brushes and triangles of the other models; what is left over is the world's.
@@ -108,23 +121,26 @@ build :: proc(w: ^World, doc: ^ir.Document, d: ^diag.Diagnostics, path: string) 
 	for p, i in placed {
 		unplaced += i > 0 && !p && len(lists[i]) > 0 ? 1 : 0
 	}
-	diag.info(d, "cod4.level", describe(w), path)
-	diag.warn(d, "cod4.drawing-not-read", "the drawn world is not read yet: textures keep their names with a default mapping, and the terrain is the collision mesh", path)
+	diag.info(d, "zone.level", describe(w), path)
+	diag.warn(d, "zone.drawing-not-read", "the drawn world is not read yet: textures keep their names with a default mapping, and the terrain is the collision mesh", path)
+	if !w.layout.named {
+		diag.warn(d, "zone.sides-without-name", fmt.aprintf("the solids of this game do not say their texture; each side has the first one with the same flags, and %d side(s) have none like them", b.unlike), path)
+	}
 	if n := w.count[.Static_Models]; n > 0 {
-		diag.info(d, "cod4.models-left-out", fmt.aprintf("%d placed model(s) of the level are not read", n), path)
+		diag.info(d, "zone.models-left-out", fmt.aprintf("%d placed model(s) of the level are not read", n), path)
 	}
 	lost := 0
 	for u in b.used {
 		lost += u ? 0 : 1
 	}
 	if lost > 0 {
-		diag.warn(d, "cod4.triangles-left-out", fmt.aprintf("%d of %d collision triangle(s) are in no tree that is part of the level", lost, len(b.used)), path)
+		diag.warn(d, "zone.triangles-left-out", fmt.aprintf("%d of %d collision triangle(s) are in no tree that is part of the level", lost, len(b.used)), path)
 	}
 	if unplaced > 0 {
-		diag.info(d, "cod4.unplaced-models", fmt.aprintf("%d model(s) with solids belong to no entity: the game places them itself, or their entity was taken out when the level was compiled", unplaced), path)
+		diag.info(d, "zone.unplaced-models", fmt.aprintf("%d model(s) with solids belong to no entity: the game places them itself, or their entity was taken out when the level was compiled", unplaced), path)
 	}
 	if b.open > 0 {
-		diag.warn(d, "cod4.open-brush", fmt.aprintf("%d brush(es) enclose no volume and were dropped", b.open), path)
+		diag.warn(d, "zone.open-brush", fmt.aprintf("%d brush(es) enclose no volume and were dropped", b.open), path)
 	}
 }
 
@@ -170,11 +186,24 @@ material_name :: proc(m: Material) -> string {
 	return strings.clone(m.name)
 }
 
+// material_of finds what a side is made of. Black Ops keeps the flags of a side and not its
+// name; the first material with the same flags sounds and stops alike, and may look different.
+material_of :: proc(b: ^Builder, of: Substance) -> Material {
+	if of.material >= 0 {
+		return material(b.w, of.material)
+	}
+	if i, ok := b.alike[{of.surface, of.contents &~ CONTENTS_DETAIL}]; ok {
+		return material(b.w, i)
+	}
+	b.unlike += 1
+	return {of.surface & SKY != 0 ? "sky" : "unnamed", of.surface, of.contents}
+}
+
 import_brush :: proc(b: ^Builder, number: int, entity: ^ir.Entity) {
 	record := brush(b.w, number)
 	out := ir.make_brush(fmt.aprintf("%d", number + 1), .Add)
-	add :: proc(b: ^Builder, out: ^ir.Brush, p: geom.Plane, number: int) {
-		m := material(b.w, number)
+	add :: proc(b: ^Builder, out: ^ir.Brush, p: geom.Plane, of: Substance) {
+		m := material_of(b, of)
 		face := ir.make_face(p, quake.classic_projection(p.normal, {0, 0}, 0, {0.5, 0.5}), material_name(m))
 		face.flags = m.surface
 		append(&out.faces, face)

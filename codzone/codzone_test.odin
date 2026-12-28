@@ -1,4 +1,4 @@
-package cod4zone
+package codzone
 
 import "core:testing"
 import "../diag"
@@ -47,7 +47,7 @@ level :: proc() -> []u8 {
 	u32_to(&b, 0x40000001, 0, 2, PLANES)
 	u32_to(&b, 0, 0, 3, IN, 1, IN, 3, IN, 1, IN, 1, IN, 2, IN, 1, IN, 0, 0, 3, IN, 2, IN, IN) // to 104
 	u32_to(&b, 0, 0, 1, IN, 2, IN, 2, IN, 2, IN, 0, 0, 0, 0, u32(INLINE_KEPT), 0)
-	for len(b) < 77 + 40 + 33 + WORLD_SIZE {
+	for len(b) < 77 + 40 + 33 + 284 {
 		append(&b, 0)
 	}
 	name :: proc(b: ^[dynamic]u8, text: string, surface, contents: u32) {
@@ -92,9 +92,9 @@ level :: proc() -> []u8 {
 
 @(test)
 test_the_level_is_found_and_read :: proc(t: ^testing.T) {
-	w, reason := read(level())
+	w, reason := read(level(), &LAYOUTS[0])
 	testing.expect_value(t, reason, "")
-	doc := ir.init_document(.CoD4_Zone, {})
+	doc := ir.init_document(.CoD_Zone, {})
 	d := diag.init()
 	build(&w, &doc, &d, "x.ff")
 	testing.expect(t, !diag.has_errors(&d))
@@ -124,7 +124,7 @@ test_the_level_is_found_and_read :: proc(t: ^testing.T) {
 test_a_zone_without_a_level_says_so :: proc(t: ^testing.T) {
 	whole := level()
 	for cut in ([]int{0, 40, 200, len(whole) - 30}) {
-		_, reason := read(whole[:cut])
+		_, reason := read(whole[:cut], &LAYOUTS[0])
 		testing.expectf(t, reason != "", "cut at %d", cut)
 	}
 	testing.expect(t, !detect(whole))
