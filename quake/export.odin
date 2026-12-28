@@ -200,9 +200,17 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush, origin: geom.Vec3) {
 	case .Primitive3:
 		strings.write_string(&w.b, "brushDef3\n{\n")
 	}
-	for &face in b.faces {
+	twins: map[int]bool
+	defer delete(twins)
+	if w.dialect == .Primitive3 {
+		twins = find_twins(b)
+	}
+	for &face, i in b.faces {
 		if w.dialect != .Primitive3 {
 			write_face(w, &face, b.detail)
+			continue
+		}
+		if twins[i] {
 			continue
 		}
 		local := face
@@ -215,6 +223,57 @@ write_brush :: proc(w: ^Writer, b: ^ir.Brush, origin: geom.Vec3) {
 		strings.write_string(&w.b, "}\n")
 	}
 	strings.write_string(&w.b, "}\n")
+}
+
+// TWIN_GROWTH is how far a solid may grow when one of two sides that nearly coincide is left out.
+TWIN_GROWTH :: 0.01
+
+// find_twins returns the sides that repeat another one of the same solid. The compilers of id
+// Tech 3 leave such sides in their maps, a few thousandths of a unit apart, and dmap loses the
+// solid between them: the level leaks through it.
+find_twins :: proc(b: ^ir.Brush) -> (twins: map[int]bool) {
+	planes: [dynamic]geom.Plane
+	defer delete(planes)
+	bounds := geom.Aabb{{-ir.WORLD_EXTENT, -ir.WORLD_EXTENT, -ir.WORLD_EXTENT}, {ir.WORLD_EXTENT, ir.WORLD_EXTENT, ir.WORLD_EXTENT}}
+	// Sides without a polygon go first: the one that shows its texture is the one to keep.
+	for pass in 0 ..< 2 {
+		for &face, i in b.faces {
+			if (len(face.winding) >= 3) != (pass == 1) {
+				continue
+			}
+			paired := false
+			for &other, j in b.faces {
+				if j != i && !twins[j] && geom.dot(face.plane.normal, other.plane.normal) > 1 - 1e-6 {
+					paired = true
+				}
+			}
+			if !paired {
+				continue
+			}
+			clear(&planes)
+			for &other, j in b.faces {
+				if j != i && !twins[j] {
+					append(&planes, other.plane)
+				}
+			}
+			same := true
+			corners := 0
+			for _, k in planes {
+				winding := geom.brush_face_winding(planes[:], k, bounds)
+				defer delete(winding)
+				corners += len(winding)
+				for p in winding {
+					if geom.dot(face.plane.normal, p) - face.plane.dist > TWIN_GROWTH {
+						same = false
+					}
+				}
+			}
+			if same && corners > 0 {
+				twins[i] = true
+			}
+		}
+	}
+	return
 }
 
 // level straightens a floor that is off by a hundred-thousandth: the yaw of its normal,

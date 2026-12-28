@@ -182,3 +182,21 @@ test_an_entity_without_a_place_has_no_origin_in_doom_3 :: proc(t: ^testing.T) {
 	same := convert_text(SRC, "x.map", {to = .Quake3_MAP})
 	testing.expect(t, strings.contains(same.output, "\"origin\" \"0 0 0\""))
 }
+
+// Two sides a few thousandths of a unit apart make dmap lose the solid: one is written. Of two,
+// the one that shows its texture stays, and a side that cuts the solid is never left out.
+@(test)
+test_a_side_that_repeats_another_is_not_written_for_doom_3 :: proc(t: ^testing.T) {
+	SRC :: "{\n\"classname\" \"worldspawn\"\n{\n( 0 0 64 ) ( 0 64 64 ) ( 64 0 64 ) base/top 0 0 0 1 1\n( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) base/low 0 0 0 1 1\n( 0 0 0 ) ( 0 0 64 ) ( 64 0 0 ) base/a 0 0 0 1 1\n( 0 64 0 ) ( 64 64 0 ) ( 0 64 64 ) base/b 0 0 0 1 1\n( 0 0 0 ) ( 0 64 0 ) ( 0 0 64 ) base/c 0 0 0 1 1\n( 64 0 0 ) ( 64 0 64 ) ( 64 64 0 ) base/d 0 0 0 1 1\n"
+	near := strings.concatenate({SRC, "( 64.005 0 0 ) ( 64.005 0 64 ) ( 64.005 64 0 ) common/caulk 0 0 0 1 1\n", "}\n}\n"}, context.temp_allocator)
+	far := strings.concatenate({SRC, "( 0 0 0 ) ( 64 0 32 ) ( 0 64 0 ) base/slope 0 0 0 1 1\n", "}\n}\n"}, context.temp_allocator)
+	count :: proc(s: string) -> int {
+		return strings.count(s, ") ) \"")
+	}
+	there := convert_text(near, "x.map", {to = .Doom3_MAP})
+	testing.expect_value(t, count(there.output), 6)
+	testing.expect(t, !strings.contains(there.output, "caulk"))
+	testing.expect(t, strings.contains(there.output, "base/d"))
+	testing.expect_value(t, count(convert_text(far, "x.map", {to = .Doom3_MAP}).output), 7)
+	testing.expect(t, strings.contains(convert_text(near, "x.map", {to = .Quake3_MAP}).output, "caulk"))
+}
