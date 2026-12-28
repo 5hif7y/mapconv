@@ -116,6 +116,9 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 			diag.info(dg, "convert.invisible-walls", fmt.aprintf("%d invisible brush(es) stop only what their contents say, or are climbed on every side if one was a ladder", n))
 		}
 	}
+	if engine == .IdTech3 {
+		passable_solids(doc, dg)
+	}
 	if n := models_of_skip(doc); n > 0 {
 		diag.info(dg, "convert.skip-models", fmt.aprintf("%d moving object(s) made only of invisible brushes keep their shape as trigger or nodraw brushes", n))
 	}
@@ -185,6 +188,50 @@ walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
 		changed += 1
 	}
 	return
+}
+
+// passable_solids takes care of the solids of a compiled map that stop nothing. The contents
+// say so, and other engines go by the texture or by the entity: fog would fill its room with
+// a wall, and a flame would be one.
+passable_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	// What says nothing about stopping: detail, structure, translucency, and who opens it.
+	SILENT :: 0xF8000000
+	fog_bit, opaque: u32 = 0x40, 0
+	if strings.has_prefix(doc.metadata.variant, "rbsp") {
+		// Jedi Academy marks what light does not cross.
+		fog_bit, opaque = 0x8, 0x8000
+	}
+	kept, fogs, shown := 0, 0, 0
+	for number in doc.world.brushes {
+		brush := &doc.brushes[number]
+		value, known := ir.property_f64(brush.props[:], "map.contents")
+		contents := u32(i64(value)) & ~u32(SILENT)
+		drawn := false
+		for face in brush.faces {
+			drawn ||= !strings.has_prefix(face.material, "TOOLS/")
+		}
+		if known && drawn && contents & fog_bit != 0 && contents & 1 == 0 && doc.metadata.format != .CoD1_BSP {
+			fogs += 1
+			continue
+		}
+		if known && drawn && contents & ~opaque == 0 {
+			brush.detail = false
+			e := ir.make_entity("", "func_illusionary")
+			append(&e.brushes, number)
+			ir.add_entity(doc, e)
+			shown += 1
+			continue
+		}
+		doc.world.brushes[kept] = number
+		kept += 1
+	}
+	resize(&doc.world.brushes, kept)
+	if fogs > 0 {
+		diag.warn(dg, "convert.fog-dropped", fmt.aprintf("%d fog volume(s) were left out; no other engine has fog inside a solid", fogs))
+	}
+	if shown > 0 {
+		diag.info(dg, "convert.passable-solids", fmt.aprintf("%d solid(s) that are drawn and stop nobody became func_illusionary", shown))
+	}
 }
 
 // ladder_brush makes a whole invisible brush a ladder when one side is: vbsp stops at a
@@ -263,6 +310,9 @@ from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^
 		}
 		if strings.has_prefix(entity.class_name, "info_player_") {
 			entity.origin.z += f.spawn_height
+		}
+		if engine == .IdTech4 && strings.equal_fold(entity.class_name, "func_illusionary") {
+			set_text(&entity, "solid", "0")
 		}
 		if rename(doc, f, &entity, false, &tally) {
 			continue

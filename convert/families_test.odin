@@ -368,3 +368,34 @@ test_call_of_duty_faces_end_in_one_more_number :: proc(t: ^testing.T) {
 	again := convert_text(text, "x.map", {to = .Source_VMF})
 	testing.expect(t, again.ok)
 }
+
+@(test)
+test_fog_is_no_wall_and_a_flame_lets_through :: proc(t: ^testing.T) {
+	Row :: struct {
+		variant:  string,
+		contents: f64,
+		world, entities: int,
+	}
+	for row in ([]Row {
+		{"ibsp/46", 0x8000040, 0, 0}, // fog
+		{"ibsp/46", 0x28000000, 0, 1}, // a flame
+		{"ibsp/46", 0x8000001, 1, 0},
+		{"ibsp/46", 0x8, 1, 0}, // lava
+		{"rbsp/1", 0x8, 0, 0}, // fog there
+		{"rbsp/1", 0x8000, 0, 1},
+		{"rbsp/1", 0x4, 1, 0}, // water
+	}) {
+		doc := ir.init_document(.Quake3_BSP, xform.id_tech_3())
+		doc.metadata.variant = row.variant
+		b := ir.make_brush("1", .Add)
+		for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+			append(&b.faces, ir.make_face({n, 32}, ir.default_tex_projection(), "sfx/haze"))
+		}
+		ir.push_property(&b.props, "map.contents", row.contents)
+		append(&doc.world.brushes, ir.add_brush(&doc, b))
+		d := diag.init()
+		passable_solids(&doc, &d)
+		testing.expect_value(t, len(doc.world.brushes), row.world)
+		testing.expect_value(t, len(doc.entities), row.entities)
+	}
+}

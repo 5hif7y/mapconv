@@ -1,5 +1,6 @@
 package convert
 
+import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "../diag"
@@ -148,4 +149,25 @@ test_a_still_object_is_part_of_the_level :: proc(t: ^testing.T) {
 	testing.expect(t, doc.brushes[0].detail && !doc.brushes[1].detail)
 	expect_key(t, &doc.entities[1], "targetname", "secret_wall")
 	expect_key(t, &doc.entities[2], "targetname", "func_static_4")
+}
+
+@(test)
+test_only_so_many_lights_can_be_switched :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Source_VMF, quake.frame_of(.Doom3_MAP))
+	for i in 0 ..< 40 {
+		e := ir.make_entity("", i == 39 ? "light_spot" : "light")
+		// The last one shares the name of the first.
+		name := fmt.tprintf("lamp%d", i == 39 ? 0 : i)
+		ir.push_property(&e.props, "targetname", name, name)
+		ir.add_entity(&doc, e)
+	}
+	d := diag.init()
+	limit_switched_lights(&doc, &d)
+	named := 0
+	for e in doc.entities {
+		_, has := ir.find_property(e.props[:], "targetname")
+		named += has ? 1 : 0
+	}
+	testing.expect_value(t, named, 33)
+	testing.expect(t, has_code(&d, "convert.switched-lights"))
 }

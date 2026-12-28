@@ -270,6 +270,7 @@ ID_TECH_4_CLASSES := []Mapping {
 	{"func_damagable", "func_breakable", ""},
 	{"func_splinemover", "func_brush", "scripted motion is not converted"},
 	{"func_clipmodel", "func_brush", ""},
+	{"func_static", "func_illusionary", ""},
 	{"moveable_base", "func_physbox", ""},
 	{"moveable_base_brick", "func_physbox", ""},
 	{"info_player_teleport", "info_teleport_destination", ""},

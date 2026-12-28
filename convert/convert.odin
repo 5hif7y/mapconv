@@ -481,6 +481,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		}
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}
+	if crossing && (target_engine == .Source || target_engine == .GoldSrc || target_engine == .IdTech3) {
+		limit_switched_lights(&res.doc, &res.diagnostics)
+	}
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
 		center_world(&res.doc, &res.diagnostics)
 	}
@@ -608,21 +611,66 @@ LOST :: 262144.0
 // drop_lost_solids leaves out solids of the world that no engine reaches: three maps of
 // Doom 3 have one, 1.6 million units away, which their own compiler ignores.
 drop_lost_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
-	kept := make([dynamic]int, 0, len(doc.world.brushes))
-	for number in doc.world.brushes {
-		lost := false
-		for &face in doc.brushes[number].faces {
-			n := face.plane.normal
-			// Behind this plane, everything is past the edge.
-			lost ||= max(abs(n.x), abs(n.y), abs(n.z)) > 0.9999 && face.plane.dist < -LOST
+	sift :: proc(doc: ^ir.Document, list: ^[dynamic]int) -> (dropped: int) {
+		kept := 0
+		for number in list {
+			lost := false
+			for &face in doc.brushes[number].faces {
+				n := face.plane.normal
+				// Behind this plane, everything is past the edge.
+				lost ||= max(abs(n.x), abs(n.y), abs(n.z)) > 0.9999 && face.plane.dist < -LOST
+			}
+			if lost {
+				dropped += 1
+				continue
+			}
+			list[kept] = number
+			kept += 1
 		}
-		if !lost {
-			append(&kept, number)
-		}
+		resize(list, kept)
+		return
 	}
-	if n := len(doc.world.brushes) - len(kept); n > 0 {
+	n := sift(doc, &doc.world.brushes)
+	entities := 0
+	for &e in doc.entities {
+		dropped := sift(doc, &e.brushes)
+		n += dropped
+		if dropped > 0 && len(e.brushes) + len(e.patches) + len(e.meshes) == 0 {
+			continue // it was nothing else
+		}
+		doc.entities[entities] = e
+		entities += 1
+	}
+	resize(&doc.entities, entities)
+	if n > 0 {
 		diag.warn(dg, "convert.lost-solids", fmt.aprintf("%d solid(s) more than %.0f units away were left out", n, LOST))
-		doc.world.brushes = kept
+	}
+}
+
+// limit_switched_lights keeps the names of as many lights as the compilers of Source, GoldSrc
+// and Quake 3 let the game switch: a light with a name is one, and past the limit they stop.
+limit_switched_lights :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	MOST :: 32
+	names := make(map[string]bool)
+	defer delete(names)
+	always_on := 0
+	for &e in doc.entities {
+		if !strings.has_prefix(e.class_name, "light") || e.class_name == "light_environment" {
+			continue
+		}
+		name, named := ir.property_string(e.props[:], "targetname")
+		if !named || name == "" || names[name] {
+			continue
+		}
+		if len(names) < MOST {
+			names[name] = true
+			continue
+		}
+		remove_property(&e.props, "targetname")
+		always_on += 1
+	}
+	if always_on > 0 {
+		diag.warn(dg, "convert.switched-lights", fmt.aprintf("%d light(s) lost their name and stay on: compilers allow %d that can be switched", always_on, MOST))
 	}
 }
 
