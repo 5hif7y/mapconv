@@ -93,8 +93,8 @@ brushes are relative to its origin and its curves are not ([IDTECH4_SPEC.md](IDT
 | Meshes | all, without `--models` | `convert.meshes-not-written` |
 | Meshes | Valve 220, also with `--models` | `convert.meshes-not-written` |
 
-With `--models` a Quake 3 or Doom 3 map gets its meshes as `.ase` models next to it. No compiler has
-read those files yet.
+With `--models` a Quake 3 or Doom 3 map gets its meshes as `.ase` models next to it. `q3map2` reads them:
+27 of 30 S.T.A.L.K.E.R. levels build this way. `dmap` has not been tried.
 
 ## Not read
 

@@ -126,3 +126,19 @@ End Map
 	low, high := world_bounds(&res.doc)
 	testing.expect(t, high.x > res.doc.entities[0].origin.x && low.x < 0)
 }
+
+@(test)
+test_a_solid_no_engine_reaches_is_left_out :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Doom3_MAP, frame_of(.Doom3_MAP))
+	d := diag.init()
+	for x in ([]f64{100000, 1618048}) {
+		b := ir.make_brush("b", .Add)
+		for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+			append(&b.faces, ir.make_face({n, geom.dot(n, geom.Vec3{x, 0, 0}) + 32}, ir.default_tex_projection(), "wall"))
+		}
+		append(&doc.world.brushes, ir.add_brush(&doc, b))
+	}
+	drop_lost_solids(&doc, &d)
+	testing.expect_value(t, len(doc.world.brushes), 1)
+	testing.expect_value(t, doc.world.brushes[0], 0)
+}

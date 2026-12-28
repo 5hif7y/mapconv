@@ -37,7 +37,7 @@ does not count as equal; the section below lists those.
 | Call of Duty | **built** 36/49, read back 49/49 | read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
 | Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 208/218, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
 | CoD 4, Black Ops | - | - | - | - | - | - | - | - |
-| S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | entities only 30 | entities only 30 | entities only 30 | untested | - | - |
+| S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | **built** 27/30, with models | entities only 30 | entities only 30 | untested | - | - |
 
 - **Built** maps come from `vbsp` of CSSO for Source, `sdHLCSG` and `sdHLBSP` of SDHLT 1.3.1 for GoldSrc, and
   `q3map2 -bsp` of NetRadiant-custom 20260114, with the shaders of Quake 3, for the Quake 3 family. Visibility
@@ -54,6 +54,7 @@ does not count as equal; the section below lists those.
 | Call of Duty | Source 1 | 13 | wider than Source allows: [issue 1](https://github.com/5hif7y/mapconv/issues/1) |
 | GoldSrc | Source 1 | `rocket_frenzy` | over the solid limits: [issue 1](https://github.com/5hif7y/mapconv/issues/1) |
 | S.T.A.L.K.E.R. | Source 1 | 9 | wider than Source allows: [issue 3](https://github.com/5hif7y/mapconv/issues/3). Six more fit and were not compiled |
+| S.T.A.L.K.E.R. | Quake 3 family | `l01_escape`, `l10_radar`, `l12_stancia_2` | the conversion or `q3map2` had not finished after 170 seconds |
 | Jedi Academy, Enemy Territory, Doom 3 | Source 1 | 8 | limits of `vbsp`: [issue 4](https://github.com/5hif7y/mapconv/issues/4) |
 | Unreal 3 | all | 7 | sound and lobby sublevels with neither solids nor placed actors |
 | Unreal 3 | Quake 3 family | `Maxym_Alley`, `villyard`, `bank_geom` | `q3map2` had not finished after 170 seconds; in `bank_geom`, a concave solid of 1270 sides |
@@ -75,7 +76,7 @@ does not count as equal; the section below lists those.
 | --- | --- | --- | --- |
 | Source 1 | displacements | static props, with `--models` | yes |
 | GoldSrc | lost, reported | lost, reported | lost, reported |
-| Quake 3 family, Doom 3 | yes | `.ase` models with `--models`; no compiler has read them | curves |
+| Quake 3 family, Doom 3 | yes | `.ase` models with `--models`; `q3map2` puts them in the map, `dmap` has not been tried | curves |
 | Unreal 3 | lost, reported | lost, reported | lost, reported |
 
 S.T.A.L.K.E.R. levels are nothing but meshes, so what arrives in GoldSrc or Unreal 3 today is their

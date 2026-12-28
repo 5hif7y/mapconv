@@ -146,6 +146,7 @@ entity id, `world.solid[3].side[2]`) and a source location for parsed text.
 | `convert.clip-solids`, `convert.sky-solids`, `convert.sky-objects` | GoldSrc: a solid has a single content, so mixed ones became what most of them was |
 | `convert.round-solids` | GoldSrc: solids with a side of more than 20 corners were cut in halves |
 | `convert.wide-curves` | Quake 3: curves with more than 31 points on a side were cut where their pieces meet |
+| `convert.lost-solids` | solids farther away than any engine reaches were left out |
 | `convert.concave-open` | a concave brush does not close a volume, so its shape is lost outside Unreal |
 | `convert.unsupported-source`, `convert.unsupported-target` | no adapter for that format |
 | `convert.transform` | the frame/unit transform that was applied |

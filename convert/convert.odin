@@ -433,6 +433,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	source_engine, target_engine := engine_of(res.source_format), engine_of(res.target_format)
 	source_family, target_family := family_of(source_engine), family_of(target_engine)
 	crossing := source_engine != target_engine
+	if crossing {
+		drop_lost_solids(&res.doc, &res.diagnostics)
+	}
 	if crossing && source_family != nil {
 		to_source(&res.doc, source_family, source_engine, &res.diagnostics)
 	}
@@ -589,6 +592,30 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	summary_note(&res.doc, res.source_format, res.target_format, &res.diagnostics)
 	res.ok = !diag.has_errors(&res.diagnostics)
 	return res
+}
+
+// LOST is farther than any world of the engines here reaches.
+LOST :: 262144.0
+
+// drop_lost_solids leaves out solids of the world that no engine reaches: three maps of
+// Doom 3 have one, 1.6 million units away, which their own compiler ignores.
+drop_lost_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	kept := make([dynamic]int, 0, len(doc.world.brushes))
+	for number in doc.world.brushes {
+		lost := false
+		for &face in doc.brushes[number].faces {
+			n := face.plane.normal
+			// Behind this plane, everything is past the edge.
+			lost ||= max(abs(n.x), abs(n.y), abs(n.z)) > 0.9999 && face.plane.dist < -LOST
+		}
+		if !lost {
+			append(&kept, number)
+		}
+	}
+	if n := len(doc.world.brushes) - len(kept); n > 0 {
+		diag.warn(dg, "convert.lost-solids", fmt.aprintf("%d solid(s) more than %.0f units away were left out", n, LOST))
+		doc.world.brushes = kept
+	}
 }
 
 // bring_logic_inside moves entities whose place means nothing next to a spawn point. Other
