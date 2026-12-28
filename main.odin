@@ -43,7 +43,7 @@ Options:
   --input <file>       map to read
   --output <file>      map to write (convert only)
   --from <format>      override the input format: vmf, bsp, t3d, ccmap
-  --to <format>        override the output format: vmf, t3d, map, map220, doom3
+  --to <format>        override the output format: vmf, t3d, map, map220, doom3, cod1
   --profile <name>     entity mapping profile (default, source1-to-unreal3,
                        unreal3-to-source1)
   --report <file>      write the diagnostic report to a file as well as stderr
@@ -68,7 +68,8 @@ Supported formats:
   level S.T.A.L.K.E.R. level, with its .geom, .cform and .spawn (import only)
   t3d   Unreal Engine 3 T3D text interchange
   ccmap Unreal Engine 3 cooked package (import only)
-  map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3)
+  map   Quake 3 family text map; map220 (GoldSrc, Valve axes), doom3 (brushDef3),
+        cod1 (Call of Duty)
 
 Bidirectional support is implemented for both; conversion is not lossless and
 every approximation is reported as a diagnostic.
@@ -267,6 +268,8 @@ parse_format :: proc(text: string) -> (format: ir.Format, ok: bool) {
 		return .Unreal_T3D, true
 	case "map", "quake3", "idtech3":
 		return .Quake3_MAP, true
+	case "cod1", "cod":
+		return .CoD1_MAP, true
 	case "bsp3", "ibsp", "quake3-bsp":
 		return .Quake3_BSP, true
 	case "bsp59", "cod1-bsp":

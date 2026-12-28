@@ -309,3 +309,22 @@ test_valve_220_declares_its_version_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, strings.count(export_document(&doc, &d, .Valve_220), "\"mapversion\" \"220\""), 1)
 	testing.expect_value(t, strings.count(export_document(&doc, &d, .Quake3_MAP), "mapversion"), 0)
 }
+
+@(test)
+test_a_sheared_texture_gets_the_nearest_classic_one :: proc(t: ^testing.T) {
+	n, _ := geom.normalize(geom.Vec3{0.3, 0.2, 1})
+	plane := geom.Plane{n, 40}
+	middle := geom.mul(n, 40)
+	s := f64(math.SQRT_TWO) / 2
+	for v in ([]geom.Vec3{{s, s, 0}, {-s, -s, 0}, {1, 0, 0}}) {
+		uv := ir.TexProjection{u = {1, 0, 0}, v = v, u_scale = 0.5, v_scale = 0.25, u_offset = 7, v_offset = 9}
+		_, ok := to_classic(plane, uv)
+		testing.expect(t, !ok)
+		c := nearest_classic(plane, uv, middle)
+		testing.expect(t, c.scale[0] != 0 && c.scale[1] != 0)
+		near := classic_projection(plane.normal, c.shift, c.rotate, c.scale)
+		a, b := ir.texel_at(uv, middle)
+		p, q := ir.texel_at(near, middle)
+		testing.expectf(t, abs(a - p) < 1e-3 && abs(b - q) < 1e-3, "%v %v, %v %v", a, b, p, q)
+	}
+}

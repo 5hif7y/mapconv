@@ -26,6 +26,8 @@ Format :: enum {
 	UE3_Package,
 	// Text .map of the id Tech 3 family: classic or brush-primitive faces, curves.
 	Quake3_MAP,
+	// Text .map of Call of Duty: the classic faces with one more number.
+	CoD1_MAP,
 	// Text .map with Valve 220 texture axes (GoldSrc, and what q3map2 also reads).
 	Valve_220,
 	// Text .map of id Tech 4: brushDef3 planes and full material paths.
@@ -56,6 +58,8 @@ format_name :: proc(f: Format) -> string {
 		return "ue3-package"
 	case .Quake3_MAP:
 		return "idtech3-map"
+	case .CoD1_MAP:
+		return "cod1-map"
 	case .Valve_220:
 		return "valve220"
 	case .Doom3_MAP:

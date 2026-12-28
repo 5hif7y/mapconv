@@ -10,6 +10,8 @@ Family :: struct {
 	classes:      []Mapping,
 	// tools: textures with a meaning to the compiler, without a directory.
 	tools:        []Mapping,
+	// first is what a relative says its own way when written; its rows win over these.
+	first_classes, first_tools: []Mapping,
 	// tool_dirs are the directories those textures live in; the first one is written.
 	tool_dirs:    []string,
 	// sky is the texture written where the map had one, with its directory.
@@ -326,6 +328,34 @@ FAMILY_ID_TECH_3 := Family {
 	spawn_height = 24,
 }
 
+// What Call of Duty names differently from the rest of the id Tech 3 family. The clips are
+// the ones its collision maps use.
+COD1_CLASSES := []Mapping {
+	{"mp_deathmatch_spawn", "info_player_deathmatch", ""},
+	{"mp_searchanddestroy_spawn_axis", "info_player_terrorist", "axis spawn of one mode"},
+	{"mp_searchanddestroy_spawn_allied", "info_player_counterterrorist", "allied spawn of one mode"},
+}
+
+COD1_TOOLS := []Mapping {
+	{"clip", "TOOLS/TOOLSCLIP", ""},
+	{"clipplayer", "TOOLS/TOOLSPLAYERCLIP", ""},
+	{"clipmonster", "TOOLS/TOOLSNPCCLIP", ""},
+	{"clipfull", "TOOLS/TOOLSBLOCKBULLETS", "it stops shots, and everything else"},
+	{"nodraw", "TOOLS/TOOLSINVISIBLE", ""},
+}
+
+FAMILY_COD1 := Family {
+	name          = "cod1",
+	classes       = ID_TECH_3_CLASSES,
+	first_classes = COD1_CLASSES,
+	tools         = ID_TECH_3_TOOLS,
+	first_tools   = COD1_TOOLS,
+	tool_dirs     = {"common/", "system/"},
+	sky           = "sky/pegasusday",
+	sky_words     = {"sky/", "skies/"},
+	spawn_height  = 24,
+}
+
 FAMILY_GOLDSRC := Family {
 	name         = "goldsrc",
 	classes      = GOLDSRC_CLASSES,
@@ -370,6 +400,13 @@ FAMILY_X_RAY := Family {
 // entity itself disappears and what it owns goes to the world. Only classes that keep
 // both name and meaning in GoldSrc and Source are listed when they change something.
 family_class :: proc(f: ^Family, class_name: string, to_source: bool) -> (target, note: string, found: bool) {
+	if !to_source {
+		for m in f.first_classes {
+			if strings.equal_fold(m.target_class, class_name) {
+				return m.source_class, m.note, true
+			}
+		}
+	}
 	for m in f.classes {
 		if to_source && strings.equal_fold(m.source_class, class_name) {
 			return m.target_class, m.note, true
@@ -404,6 +441,11 @@ family_tool_to_source :: proc(f: ^Family, material: string) -> (string, bool) {
 family_tool_from_source :: proc(f: ^Family, material: string) -> (string, bool) {
 	if f.sky != "" && strings.equal_fold(material, "TOOLS/TOOLSSKYBOX") {
 		return f.sky, true
+	}
+	for m in f.first_tools {
+		if strings.equal_fold(m.target_class, material) {
+			return strings.concatenate({f.tool_dirs[0], m.source_class}), true
+		}
 	}
 	for m in f.tools {
 		if strings.equal_fold(m.target_class, material) {

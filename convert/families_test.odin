@@ -353,3 +353,18 @@ test_a_sky_is_what_the_compiled_map_says :: proc(t: ^testing.T) {
 	testing.expect(t, profile.is_sky(family_of(.IdTech3), "skies/town"))
 	testing.expect(t, !profile.is_sky(family_of(.IdTech3), "base_floor/skylight1"))
 }
+
+@(test)
+test_call_of_duty_faces_end_in_one_more_number :: proc(t: ^testing.T) {
+	text := tool_text(t, "TOOLS/TOOLSPLAYERCLIP", .CoD1_MAP)
+	testing.expect_value(t, strings.count(text, " common/clipplayer "), 6)
+	for line in strings.split_lines(text, context.temp_allocator) {
+		if at := strings.index(line, " common/clipplayer "); at >= 0 {
+			// name, two shifts, turn, two scales, and four numbers more
+			testing.expect_value(t, len(strings.fields(line[at:], context.temp_allocator)), 10)
+		}
+	}
+	testing.expect(t, strings.contains(tool_text(t, "TOOLS/TOOLSCLIP", .CoD1_MAP), " common/clip "))
+	again := convert_text(text, "x.map", {to = .Source_VMF})
+	testing.expect(t, again.ok)
+}
