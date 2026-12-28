@@ -677,6 +677,11 @@ fit_target :: proc(res: ^Result) {
 		}
 	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
 		displacements_to_patches(doc, dg)
+		if res.target_format == .Valve_220 {
+			single_sides(doc, dg)
+			one_content(doc, dg)
+			short_names(doc, dg)
+		}
 		if res.target_format != .Doom3_MAP {
 			if n := origin_brushes(doc, res.target_format == .Valve_220 ? "origin" : "common/origin"); n > 0 {
 				diag.info(dg, "convert.origin-brushes", fmt.aprintf("%d brush entit(ies) carry their pivot as an origin brush", n))

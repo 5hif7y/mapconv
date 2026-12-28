@@ -52,6 +52,13 @@ export_document :: proc(doc: ^ir.Document, d: ^diag.Diagnostics, format: ir.Form
 	if format == .Doom3_MAP {
 		strings.write_string(&w.b, "Version 2\n")
 	}
+	for m in doc.materials {
+		for x in m.extensions {
+			if x.name == "map.original-name" {
+				fmt.sbprintf(&w.b, "// texture %s is %s\n", m.name, x.data)
+			}
+		}
+	}
 	write_entity(&w, &doc.world, 0)
 	for &entity, i in doc.entities {
 		write_entity(&w, &entity, i + 1)
@@ -97,6 +104,10 @@ choose_dialect :: proc(doc: ^ir.Document, format: ir.Format, sizes: map[string][
 write_entity :: proc(w: ^Writer, e: ^ir.Entity, index: int) {
 	fmt.sbprintf(&w.b, "// entity %d\n{{\n", index)
 	pair(w, "classname", e.class_name)
+	if index == 0 && w.dialect == .Valve {
+		// Without it GoldSrc's compiler expects the classic faces and stops at the first one.
+		pair(w, "mapversion", "220")
+	}
 	if e.origin != geom.VEC3_ZERO || has_key(e.props[:], "origin") {
 		pair(w, "origin", geom.vec3_string(e.origin))
 	}
@@ -112,7 +123,7 @@ write_entity :: proc(w: ^Writer, e: ^ir.Entity, index: int) {
 		case "classname", "origin", "angles", "angle", "id":
 			continue
 		}
-		if strings.has_prefix(p.key, "source_") {
+		if strings.has_prefix(p.key, "source_") || index == 0 && p.key == "mapversion" {
 			continue
 		}
 		pair(w, p.key, value_text(p))

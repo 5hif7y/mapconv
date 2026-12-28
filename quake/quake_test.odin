@@ -299,3 +299,13 @@ test_entity_planes_of_brushdef3_are_around_its_origin :: proc(t: ^testing.T) {
 		testing.expect(t, r.faces == 6 && r.bad_planes + r.bad_textures + r.lost == 0)
 	}
 }
+
+// GoldSrc's compiler tells the format by this key, not by looking at the faces.
+@(test)
+test_valve_220_declares_its_version_once :: proc(t: ^testing.T) {
+	doc := cube(t)
+	ir.push_property(&doc.world.props, "mapversion", "220", "220")
+	d := diag.init()
+	testing.expect_value(t, strings.count(export_document(&doc, &d, .Valve_220), "\"mapversion\" \"220\""), 1)
+	testing.expect_value(t, strings.count(export_document(&doc, &d, .Quake3_MAP), "mapversion"), 0)
+}
