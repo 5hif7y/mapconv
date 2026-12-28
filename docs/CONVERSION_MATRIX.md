@@ -29,7 +29,7 @@ does not count as equal; the section below lists those.
 | Quake 3 | **built** 36/36, read back 34/36 | read back 36/36 | read back 36/36 | read back 36/36 | read back 34/36 | untested | - | - |
 | RTCW | **built** 47/47, read back 44/47 | read back 47/47 | read back 47/47 | read back 47/47 | read back 44/47 | untested | - | - |
 | F.A.K.K. 2 | **built** 30/30, read back 30/30 | read back 30/30 | read back 30/30 | read back 30/30 | read back 30/30 | untested | - | - |
-| Enemy Territory | **built** 5/6 | sample 3 | sample 3 | sample 3 | untested | untested | - | - |
+| Enemy Territory | **built** 5/6, read back 2/6 | read back 6/6 | read back 6/6 | read back 6/6 | read back 2/6 | untested | - | - |
 | Jedi Academy | **built** 51/57 | untested | untested | untested | untested | untested | - | - |
 | Doom 3 BFG | **built** 59/60, read back 60/60 | read back 47/60 | read back 47/60 | read back 58/60 | read back 56/60 | untested | - | - |
 | Call of Duty | **built** 36/49 | sample 1 | sample 1 | sample 1 | sample 5 of 6 | untested | - | - |
@@ -55,7 +55,7 @@ does not count as equal; the section below lists those.
 | Unreal 3 | all | 7 | sound and lobby sublevels with neither solids nor placed actors |
 | Unreal 3 | Unreal 3 | `Maxym_Alley`, `slum03`, `midtown_sub01`, `Arena01_Solo_all` | sides moved by up to 0.08 units |
 | Unreal 3 | all but Unreal 3 | 59 solids in 24 levels | concave brushes that do not close a volume keep their planes and lose their shape (`convert.concave-open`); 201 others are divided |
-| Quake 3, RTCW | Source 1, Unreal 3 | 5: `pro-q3dm13`, `pro-q3tourney2`, `mp_dam`, `mp_rocket`, `mp_tram` | a repeated side was compared with the wrong copy: corrected in the comparison, to be run again |
+| Quake 3, RTCW, Enemy Territory | Source 1, Unreal 3 | 9: `pro-q3dm13`, `pro-q3tourney2`, `mp_dam`, `mp_rocket`, `mp_tram`, `battery`, `fueldump`, `goldrush`, `oasis` | up to 41 sides each with the right place and another texture name. In `pro-q3dm13` a repeated side was compared with the wrong copy, which is corrected; the others have not been run again |
 | Doom 3 BFG | Doom 3 | `comm1`, `d3ctf3` | 13 faces whose texture the author repeats thousands of times |
 | Doom 3 BFG | GoldSrc, Quake 3 family | 13 | up to 22 faces each, most of them off by 0.1 to 1.5 texels |
 | Doom 3 BFG | Unreal 3 | `d3xpdm1`, `d3xpdm3`, `erebus3`, `erebus4` | a solid too thin to have polygons, or a stretched texture |
