@@ -34,8 +34,8 @@ does not count as equal; the section below lists those.
 | Enemy Territory | **built** 5/6, read back 6/6 | **built** 0/6, read back 6/6 | **built** 5/6, read back 6/6 | read back 6/6 | read back 6/6 | untested | - | - |
 | Jedi Academy | **built** 51/57, read back 57/57 | **built** 24/57, read back 54/57 | **built** 54/57, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
 | Doom 3 BFG | **built** 59/60, read back 60/60 | **built** 34/60, read back 60/60 | **built** 60/60, read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
-| Call of Duty | **built** 36/49, read back 49/49 | **built** 9/49, read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
-| Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 208/218, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
+| Call of Duty | **built** 36/49, read back 49/49 | **built** 10/49, read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
+| Unreal 3 (CrimeCraft) | read back 211/218 | **built** 190/218, read back 211/218 | **built** 208/218, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
 | CoD 4, Black Ops | - | - | - | - | - | - | - | - |
 | S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | **built** 27/30, with models | entities only 30 | entities only 30 | untested | - | - |
 
@@ -65,7 +65,8 @@ does not count as equal; the section below lists those.
 | Jedi Academy | Quake 3 family | `siege_hoth` | 2 faces off by 5.4 texels |
 | Call of Duty | Unreal 3 | `dam` | 2 sides moved by 0.02 units |
 | Doom 3 BFG | Doom 3 | `comm1`, `d3ctf3` | 13 faces whose texture the author repeats thousands of times. `comm1` also fails for the Quake 3 family |
-| all but Quake 3 | GoldSrc | 115 | limits of the format and of its compiler: collision nodes, vertices, planes, moving objects, or the size of the world |
+| all but Quake 3 and Unreal 3 | GoldSrc | 114 | limits of the format and of its compiler: [issue 6](https://github.com/5hif7y/mapconv/issues/6) |
+| Unreal 3 | GoldSrc | 21, and the 7 empty ones | concave brushes that do not close, and solids larger than the world of GoldSrc |
 | Doom 3 BFG | Unreal 3 | `d3xpdm3` | one face with a stretched texture |
 
 ## What each target cannot hold
