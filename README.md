@@ -15,7 +15,7 @@ Every family is meant to convert to every other, in both directions, through the
  GoldSrc .map, .bsp                               -> IR -> GoldSrc .map (Valve 220)
  Doom 3 BFG .map, .bproc                                   Doom 3 .map
  Unreal Engine 3 .t3d, cooked .ccmap                       Unreal Engine 3 .t3d
- Call of Duty .bsp, .map                                   (Call of Duty and S.T.A.L.K.E.R.: not yet)
+ Call of Duty .bsp, .map; CoD 4, Black Ops .ff              Call of Duty .map
  S.T.A.L.K.E.R. level
 ```
 
@@ -84,6 +84,8 @@ brushes, missing materials) without writing anything.
 | id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) |
 | GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) |
 | Call of Duty BSP (IBSP 59) | yes | no | [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) |
+| Call of Duty 4 zone (`.ff`, the level) | yes | no | [COD4_ZONE_SPEC.md](docs/COD4_ZONE_SPEC.md) |
+| Black Ops zone (the same) | yes | no | [T5_ZONE_SPEC.md](docs/T5_ZONE_SPEC.md) |
 | S.T.A.L.K.E.R. level (Shadow of Chernobyl) | yes | no | meshes, trees, collision, objects; [XRAY_LEVEL_SPEC.md](docs/XRAY_LEVEL_SPEC.md) |
 | Doom 3 BFG `.bproc` | yes | no | drawn triangles; [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) |
 | Source 2, other engines | no | no | separate research |
@@ -100,6 +102,8 @@ Each one is meant to be enough to write a reader without another source.
 | [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) | compiled maps of Quake 3, RTCW, ET, Jedi Academy, FAKK2 |
 | [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) | compiled Half-Life maps |
 | [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) | compiled Call of Duty maps |
+| [COD4_ZONE_SPEC.md](docs/COD4_ZONE_SPEC.md) | Call of Duty 4 levels |
+| [T5_ZONE_SPEC.md](docs/T5_ZONE_SPEC.md) | Black Ops levels |
 | [QUAKE_MAP_SPEC.md](docs/QUAKE_MAP_SPEC.md) | the `.map` dialects of the Quake family |
 | [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) | Doom 3 BFG `.map` and `.bproc` |
 | [T3D_SPEC.md](docs/T3D_SPEC.md) | Unreal Engine 3 editor text |

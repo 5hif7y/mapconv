@@ -15,6 +15,7 @@ import "../diag"
 import "../geom"
 import "../ir"
 import "../cod1bsp"
+import "../codzone"
 import "../d4proc"
 import "../hlbsp"
 import "../q3bsp"
@@ -68,6 +69,8 @@ format_from_extension :: proc(path: string) -> ir.Format {
 		return .Unreal_T3D
 	case strings.has_suffix(lower, ".ccmap"):
 		return .UE3_Package
+	case strings.has_suffix(lower, ".ff"):
+		return .CoD_Zone
 	case strings.has_suffix(lower, ".map"):
 		return .Quake3_MAP
 	case strings.has_suffix(lower, ".bproc"):
@@ -149,7 +152,7 @@ is_supported :: proc(f: ir.Format) -> bool {
 // Compiled formats are import-only: mapconv does not contain a BSP compiler.
 is_target_supported :: proc(f: ir.Format) -> bool {
 	#partial switch f {
-	case .Source_VMF, .Unreal_T3D, .Quake3_MAP, .Valve_220, .Doom3_MAP:
+	case .Source_VMF, .Unreal_T3D, .Quake3_MAP, .CoD1_MAP, .Valve_220, .Doom3_MAP:
 		return true
 	}
 	return false
@@ -173,7 +176,7 @@ engine_of :: proc(f: ir.Format) -> Engine {
 		return .Source
 	case .Valve_220, .GoldSrc_BSP:
 		return .GoldSrc
-	case .Quake3_MAP, .Quake3_BSP, .CoD1_BSP:
+	case .Quake3_MAP, .CoD1_MAP, .Quake3_BSP, .CoD1_BSP, .CoD_Zone:
 		return .IdTech3
 	case .Doom3_MAP, .Doom3_PROC:
 		return .IdTech4
@@ -192,11 +195,11 @@ frame_of :: proc(f: ir.Format) -> xform.CoordinateSystem {
 	#partial switch f {
 	case .Unreal_T3D, .UE3_Package:
 		return xform.unreal_3()
-	case .Quake3_MAP, .Valve_220, .Doom3_MAP, .Quake3_BSP:
+	case .Quake3_MAP, .CoD1_MAP, .Valve_220, .Doom3_MAP, .Quake3_BSP:
 		return quake.frame_of(f)
 	case .GoldSrc_BSP:
 		return quake.frame_of(.Valve_220)
-	case .CoD1_BSP:
+	case .CoD1_BSP, .CoD_Zone:
 		return quake.frame_of(.Quake3_MAP)
 	case .Doom3_PROC:
 		return quake.frame_of(.Doom3_MAP)
@@ -225,7 +228,7 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return t3d.import_document(contents, source_path)
 	case .UE3_Package:
 		return ue3.import_document(data, source_path)
-	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+	case .Quake3_MAP, .CoD1_MAP, .Valve_220, .Doom3_MAP:
 		return quake.import_document(contents, source_path, format)
 	case .Quake3_BSP:
 		return q3bsp.import_document(data, source_path)
@@ -233,6 +236,8 @@ import_only :: proc(data: []u8, source_path: string, opts: Options) -> (ir.Docum
 		return hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		return cod1bsp.import_document(data, source_path)
+	case .CoD_Zone:
+		return codzone.import_document(data, source_path)
 	case .Doom3_PROC:
 		return d4proc.import_document(data, source_path)
 	case .XRay_Level:
@@ -383,7 +388,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = t3d.import_document(contents, source_path)
 	case .UE3_Package:
 		res.doc, res.diagnostics = ue3.import_document(data, source_path)
-	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+	case .Quake3_MAP, .CoD1_MAP, .Valve_220, .Doom3_MAP:
 		res.doc, res.diagnostics = quake.import_document(contents, source_path, res.source_format)
 	case .Quake3_BSP:
 		res.doc, res.diagnostics = q3bsp.import_document(data, source_path)
@@ -391,6 +396,8 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.doc, res.diagnostics = hlbsp.import_document(data, source_path)
 	case .CoD1_BSP:
 		res.doc, res.diagnostics = cod1bsp.import_document(data, source_path)
+	case .CoD_Zone:
+		res.doc, res.diagnostics = codzone.import_document(data, source_path)
 	case .Doom3_PROC:
 		res.doc, res.diagnostics = d4proc.import_document(data, source_path)
 	case .XRay_Level:
@@ -432,6 +439,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	// 3a. Every family but Source and Unreal goes through Source's names.
 	source_engine, target_engine := engine_of(res.source_format), engine_of(res.target_format)
 	source_family, target_family := family_of(source_engine), family_of(target_engine)
+	if res.target_format == .CoD1_MAP {
+		target_family = &profile.FAMILY_COD1
+	}
 	crossing := source_engine != target_engine
 	if crossing {
 		drop_lost_solids(&res.doc, &res.diagnostics)
@@ -478,6 +488,9 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		}
 		from_source(&res.doc, target_family, target_engine, &res.diagnostics)
 	}
+	if crossing && (target_engine == .Source || target_engine == .GoldSrc || target_engine == .IdTech3) {
+		limit_switched_lights(&res.doc, &res.diagnostics)
+	}
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
 		center_world(&res.doc, &res.diagnostics)
 	}
@@ -492,7 +505,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if opts.models && res.target_format == .Source_VMF {
 		spare_patches_to_meshes(&res.doc, &res.diagnostics)
 	}
-	if opts.models && len(res.doc.meshes) > 0 && (res.target_format == .Quake3_MAP || res.target_format == .Doom3_MAP) {
+	if opts.models && len(res.doc.meshes) > 0 && (res.target_format == .Quake3_MAP || res.target_format == .CoD1_MAP || res.target_format == .Doom3_MAP) {
 		res.models = meshes_to_ase(&res.doc, source_path, res.target_format, &res.diagnostics)
 	}
 	if opts.models && res.target_format == .Source_VMF {
@@ -585,7 +598,7 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 		res.output = vmf.export_document(&res.doc, &res.diagnostics)
 	case .Unreal_T3D:
 		res.output = t3d.export_document(&res.doc, &res.diagnostics)
-	case .Quake3_MAP, .Valve_220, .Doom3_MAP:
+	case .Quake3_MAP, .CoD1_MAP, .Valve_220, .Doom3_MAP:
 		res.output = quake.export_document(&res.doc, &res.diagnostics, res.target_format)
 	case:
 		return res
@@ -605,21 +618,66 @@ LOST :: 262144.0
 // drop_lost_solids leaves out solids of the world that no engine reaches: three maps of
 // Doom 3 have one, 1.6 million units away, which their own compiler ignores.
 drop_lost_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
-	kept := make([dynamic]int, 0, len(doc.world.brushes))
-	for number in doc.world.brushes {
-		lost := false
-		for &face in doc.brushes[number].faces {
-			n := face.plane.normal
-			// Behind this plane, everything is past the edge.
-			lost ||= max(abs(n.x), abs(n.y), abs(n.z)) > 0.9999 && face.plane.dist < -LOST
+	sift :: proc(doc: ^ir.Document, list: ^[dynamic]int) -> (dropped: int) {
+		kept := 0
+		for number in list {
+			lost := false
+			for &face in doc.brushes[number].faces {
+				n := face.plane.normal
+				// Behind this plane, everything is past the edge.
+				lost ||= max(abs(n.x), abs(n.y), abs(n.z)) > 0.9999 && face.plane.dist < -LOST
+			}
+			if lost {
+				dropped += 1
+				continue
+			}
+			list[kept] = number
+			kept += 1
 		}
-		if !lost {
-			append(&kept, number)
-		}
+		resize(list, kept)
+		return
 	}
-	if n := len(doc.world.brushes) - len(kept); n > 0 {
+	n := sift(doc, &doc.world.brushes)
+	entities := 0
+	for &e in doc.entities {
+		dropped := sift(doc, &e.brushes)
+		n += dropped
+		if dropped > 0 && len(e.brushes) + len(e.patches) + len(e.meshes) == 0 {
+			continue // it was nothing else
+		}
+		doc.entities[entities] = e
+		entities += 1
+	}
+	resize(&doc.entities, entities)
+	if n > 0 {
 		diag.warn(dg, "convert.lost-solids", fmt.aprintf("%d solid(s) more than %.0f units away were left out", n, LOST))
-		doc.world.brushes = kept
+	}
+}
+
+// limit_switched_lights keeps the names of as many lights as the compilers of Source, GoldSrc
+// and Quake 3 let the game switch: a light with a name is one, and past the limit they stop.
+limit_switched_lights :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	MOST :: 32
+	names := make(map[string]bool)
+	defer delete(names)
+	always_on := 0
+	for &e in doc.entities {
+		if !strings.has_prefix(e.class_name, "light") || e.class_name == "light_environment" {
+			continue
+		}
+		name, named := ir.property_string(e.props[:], "targetname")
+		if !named || name == "" || names[name] {
+			continue
+		}
+		if len(names) < MOST {
+			names[name] = true
+			continue
+		}
+		remove_property(&e.props, "targetname")
+		always_on += 1
+	}
+	if always_on > 0 {
+		diag.warn(dg, "convert.switched-lights", fmt.aprintf("%d light(s) lost their name and stay on: compilers allow %d that can be switched", always_on, MOST))
 	}
 }
 
@@ -724,9 +782,9 @@ fit_target :: proc(res: ^Result) {
 		if grids > 0 {
 			diag.warn(dg, "convert.displacements-lost", fmt.aprintf("%d displacement(s) are written as their flat base", grids))
 		}
-	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
+	case .Quake3_MAP, .CoD1_MAP, .Doom3_MAP, .Valve_220:
 		displacements_to_patches(doc, dg)
-		if res.target_format == .Quake3_MAP {
+		if res.target_format == .Quake3_MAP || res.target_format == .CoD1_MAP {
 			split_patches(doc, dg)
 		}
 		if res.target_format == .Valve_220 {

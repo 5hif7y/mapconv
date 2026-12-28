@@ -45,6 +45,13 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 		}
 	}
 
+	doc.skies_known = true
+	for i in 0 ..< count(&f, .Shaders) {
+		if s := shader(&f, i); s.surface & sky_flag(f.variant) != 0 {
+			doc.skies[material_name(s.name)] = true
+		}
+	}
+
 	b := Builder{f = &f, doc = &doc, d = &d}
 	b.materials = make(map[string]int)
 	defer delete(b.materials)
@@ -112,6 +119,12 @@ import_entities :: proc(b: ^Builder, path: string) {
 
 // material_name drops the directory every shader of these games lives in, which is how
 // the editor's files spell them.
+// sky_flag is the surface flag of a sky. In Jedi Academy the low five bits number the
+// kind of surface, so 4 is part of what a grate or a floor is made of.
+sky_flag :: proc(v: Variant) -> u32 {
+	return v == .RBSP_1 ? 0x2000 : 0x4
+}
+
 material_name :: proc(name: string) -> string {
 	return strings.trim_prefix(name, "textures/")
 }

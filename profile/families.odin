@@ -10,8 +10,12 @@ Family :: struct {
 	classes:      []Mapping,
 	// tools: textures with a meaning to the compiler, without a directory.
 	tools:        []Mapping,
+	// first is what a relative says its own way when written; its rows win over these.
+	first_classes, first_tools: []Mapping,
 	// tool_dirs are the directories those textures live in; the first one is written.
 	tool_dirs:    []string,
+	// sky is the texture written where the map had one, with its directory.
+	sky:          string,
 	// sky_words mark a sky texture when they appear in its name.
 	sky_words:    []string,
 	// spawn_height is how far above the floor a spawn point's origin sits. Source and
@@ -87,6 +91,17 @@ ID_TECH_3_CLASSES := []Mapping {
 	{"trigger_use", "trigger_multiple", "it waits for the use key"},
 	{"trigger_lookat", "trigger_look", ""},
 	{"trigger_damage", "trigger_multiple", "it waits for damage"},
+	// Call of Duty 4.
+	{"mp_dm_spawn", "info_player_deathmatch", ""},
+	{"mp_tdm_spawn", "info_player_deathmatch", "the team is chosen in play"},
+	{"mp_tdm_spawn_axis_start", "info_player_terrorist", "axis spawn at the start"},
+	{"mp_tdm_spawn_allies_start", "info_player_counterterrorist", "allied spawn at the start"},
+	{"mp_sd_spawn_attacker", "info_player_terrorist", "spawn of one mode"},
+	{"mp_sd_spawn_defender", "info_player_counterterrorist", "spawn of one mode"},
+	{"mp_global_intermission", "point_viewcontrol", "intermission camera"},
+	{"script_struct", "info_target", ""},
+	{"trigger_radius", "trigger_multiple", "a cylinder told by its keys"},
+	{"trigger_use_touch", "trigger_multiple", "it waits for the use key"},
 	{"props_skyportal", "sky_camera", "3D skybox origin"},
 	{"misc_skyportal", "sky_camera", "3D skybox origin"},
 }
@@ -113,6 +128,7 @@ ID_TECH_3_TOOLS := []Mapping {
 	{"clipweap", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipweap_metal", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipweap_wood", "TOOLS/TOOLSBLOCKBULLETS", ""},
+	{"shotonlyclip", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipmissile", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"missileclip", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"ladder", "TOOLS/TOOLSINVISIBLELADDER", ""},
@@ -265,6 +281,7 @@ ID_TECH_4_CLASSES := []Mapping {
 	{"func_damagable", "func_breakable", ""},
 	{"func_splinemover", "func_brush", "scripted motion is not converted"},
 	{"func_clipmodel", "func_brush", ""},
+	{"func_static", "func_illusionary", ""},
 	{"moveable_base", "func_physbox", ""},
 	{"moveable_base_brick", "func_physbox", ""},
 	{"info_player_teleport", "info_teleport_destination", ""},
@@ -273,6 +290,12 @@ ID_TECH_4_CLASSES := []Mapping {
 
 ID_TECH_4_TOOLS := []Mapping {
 	{"caulk", "TOOLS/TOOLSNODRAW", ""},
+	// The first row of a Source texture is the one written. aassolid, aasobstacle and visportal
+	// live in textures/editor/; the others in textures/common/.
+	{"player_clip", "TOOLS/TOOLSPLAYERCLIP", ""},
+	{"monster_clip", "TOOLS/TOOLSNPCCLIP", ""},
+	{"full_clip", "TOOLS/TOOLSCLIP", ""},
+	{"trigger", "TOOLS/TOOLSTRIGGER", ""},
 	{"nodraw", "TOOLS/TOOLSNODRAW", ""},
 	{"shadow", "TOOLS/TOOLSNODRAW", "it only casts a shadow"},
 	{"shadow2", "TOOLS/TOOLSNODRAW", "it only casts a shadow"},
@@ -294,21 +317,17 @@ ID_TECH_4_TOOLS := []Mapping {
 	{"trigair", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigflashlight", "TOOLS/TOOLSTRIGGER", ""},
 	{"nodrop", "TOOLS/TOOLSTRIGGER", "volume without collision"},
-	{"nodrawsolid", "TOOLS/TOOLSNODRAW", ""},
+	{"nodrawsolid", "TOOLS/TOOLSINVISIBLE", ""},
+	{"nodrawsolid", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clip", "TOOLS/TOOLSCLIP", ""},
-	{"player_clip", "TOOLS/TOOLSPLAYERCLIP", ""},
-	{"monster_clip", "TOOLS/TOOLSNPCCLIP", ""},
-	{"full_clip", "TOOLS/TOOLSCLIP", ""},
 	{"moveable_clip", "TOOLS/TOOLSTRIGGER", "stops movable objects only"},
 	{"ik_clip", "TOOLS/TOOLSTRIGGER", "stops feet only"},
-	{"trigger", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigonce", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigmulti", "TOOLS/TOOLSTRIGGER", ""},
 	{"trighurt", "TOOLS/TOOLSTRIGGER", ""},
 	{"visportal", "TOOLS/TOOLSHINT", "visibility portal"},
 	{"ladder", "TOOLS/TOOLSINVISIBLELADDER", ""},
 	{"black", "TOOLS/TOOLSBLACK", ""},
-	{"skybox", "TOOLS/TOOLSSKYBOX", ""},
 }
 
 FAMILY_ID_TECH_3 := Family {
@@ -316,8 +335,37 @@ FAMILY_ID_TECH_3 := Family {
 	classes      = ID_TECH_3_CLASSES,
 	tools        = ID_TECH_3_TOOLS,
 	tool_dirs    = {"common/", "system/"},
+	sky          = "skies/blacksky",
 	sky_words    = {"skies/", "/sky", "sky_"},
 	spawn_height = 24,
+}
+
+// What Call of Duty names differently from the rest of the id Tech 3 family. The clips are
+// the ones its collision maps use.
+COD1_CLASSES := []Mapping {
+	{"mp_deathmatch_spawn", "info_player_deathmatch", ""},
+	{"mp_searchanddestroy_spawn_axis", "info_player_terrorist", "axis spawn of one mode"},
+	{"mp_searchanddestroy_spawn_allied", "info_player_counterterrorist", "allied spawn of one mode"},
+}
+
+COD1_TOOLS := []Mapping {
+	{"clip", "TOOLS/TOOLSCLIP", ""},
+	{"clipplayer", "TOOLS/TOOLSPLAYERCLIP", ""},
+	{"clipmonster", "TOOLS/TOOLSNPCCLIP", ""},
+	{"clipfull", "TOOLS/TOOLSBLOCKBULLETS", "it stops shots, and everything else"},
+	{"nodraw", "TOOLS/TOOLSINVISIBLE", ""},
+}
+
+FAMILY_COD1 := Family {
+	name          = "cod1",
+	classes       = ID_TECH_3_CLASSES,
+	first_classes = COD1_CLASSES,
+	tools         = ID_TECH_3_TOOLS,
+	first_tools   = COD1_TOOLS,
+	tool_dirs     = {"common/", "system/"},
+	sky           = "sky/pegasusday",
+	sky_words     = {"sky/", "skies/"},
+	spawn_height  = 0,
 }
 
 FAMILY_GOLDSRC := Family {
@@ -333,7 +381,8 @@ FAMILY_ID_TECH_4 := Family {
 	classes   = ID_TECH_4_CLASSES,
 	tools     = ID_TECH_4_TOOLS,
 	tool_dirs = {"textures/common/", "textures/editor/"},
-	sky_words = {"/skies/"},
+	sky       = "textures/skies/desert",
+	sky_words = {"/skies/", "/portal_sky"},
 }
 
 // X-Ray objects are described by scripts and configuration files. Only what a class name
@@ -363,6 +412,13 @@ FAMILY_X_RAY := Family {
 // entity itself disappears and what it owns goes to the world. Only classes that keep
 // both name and meaning in GoldSrc and Source are listed when they change something.
 family_class :: proc(f: ^Family, class_name: string, to_source: bool) -> (target, note: string, found: bool) {
+	if !to_source {
+		for m in f.first_classes {
+			if strings.equal_fold(m.target_class, class_name) {
+				return m.source_class, m.note, true
+			}
+		}
+	}
 	for m in f.classes {
 		if to_source && strings.equal_fold(m.source_class, class_name) {
 			return m.target_class, m.note, true
@@ -386,6 +442,15 @@ family_tool_to_source :: proc(f: ^Family, material: string) -> (string, bool) {
 				return m.target_class, true
 			}
 		}
+		// Call of Duty has a clip for each sound a step makes. What it stops is in the
+		// contents of the solid, which are read next.
+		if f.name == "idtech3" && dir == "common/" {
+			for prefix in ([]string{"clip_", "vehicleclip"}) {
+				if strings.has_prefix(name, prefix) {
+					return "TOOLS/TOOLSCLIP", true
+				}
+			}
+		}
 		// Quake 3 ladders and one-way clips carry a direction in the name.
 		if f.name == "idtech3" && strings.has_prefix(name, "slip_") {
 			return "TOOLS/TOOLSPLAYERCLIP", true
@@ -395,6 +460,14 @@ family_tool_to_source :: proc(f: ^Family, material: string) -> (string, bool) {
 }
 
 family_tool_from_source :: proc(f: ^Family, material: string) -> (string, bool) {
+	if f.sky != "" && strings.equal_fold(material, "TOOLS/TOOLSSKYBOX") {
+		return f.sky, true
+	}
+	for m in f.first_tools {
+		if strings.equal_fold(m.target_class, material) {
+			return strings.concatenate({f.tool_dirs[0], m.source_class}), true
+		}
+	}
 	for m in f.tools {
 		if strings.equal_fold(m.target_class, material) {
 			return strings.concatenate({f.tool_dirs[0], m.source_class}), true
@@ -408,6 +481,10 @@ family_tool_from_source :: proc(f: ^Family, material: string) -> (string, bool) 
 
 is_sky :: proc(f: ^Family, material: string) -> bool {
 	lower := strings.to_lower(material, context.temp_allocator)
+	// A window in a roof, and what is drawn like the ground of a distant landscape.
+	if strings.contains(lower, "skylight") || strings.contains(lower, "psky_") {
+		return false
+	}
 	for word in f.sky_words {
 		if strings.contains(lower, word) {
 			return true

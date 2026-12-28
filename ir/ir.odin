@@ -26,6 +26,8 @@ Format :: enum {
 	UE3_Package,
 	// Text .map of the id Tech 3 family: classic or brush-primitive faces, curves.
 	Quake3_MAP,
+	// Text .map of Call of Duty: the classic faces with one more number.
+	CoD1_MAP,
 	// Text .map with Valve 220 texture axes (GoldSrc, and what q3map2 also reads).
 	Valve_220,
 	// Text .map of id Tech 4: brushDef3 planes and full material paths.
@@ -36,6 +38,8 @@ Format :: enum {
 	GoldSrc_BSP,
 	// Compiled Call of Duty map, IBSP 59. Import only.
 	CoD1_BSP,
+	// Compiled level of Call of Duty 4 or Black Ops, in a zone. Import only.
+	CoD_Zone,
 	// Compiled drawing of a Doom 3 BFG map. Import only.
 	Doom3_PROC,
 	// Compiled S.T.A.L.K.E.R. level: a directory of files, named by its "level". Import only.
@@ -56,6 +60,8 @@ format_name :: proc(f: Format) -> string {
 		return "ue3-package"
 	case .Quake3_MAP:
 		return "idtech3-map"
+	case .CoD1_MAP:
+		return "cod1-map"
 	case .Valve_220:
 		return "valve220"
 	case .Doom3_MAP:
@@ -66,6 +72,8 @@ format_name :: proc(f: Format) -> string {
 		return "goldsrc-bsp"
 	case .CoD1_BSP:
 		return "cod1-bsp"
+	case .CoD_Zone:
+		return "cod-zone"
 	case .Doom3_PROC:
 		return "idtech4-proc"
 	case .XRay_Level:
@@ -403,6 +411,9 @@ Document :: struct {
 	materials:  [dynamic]Material,
 	resources:  [dynamic]Resource,
 	extensions: [dynamic]Extension,
+	// skies: the materials a compiled map marks as sky, when skies_known. A text map marks none.
+	skies:       map[string]bool,
+	skies_known: bool,
 }
 
 Metadata :: struct {

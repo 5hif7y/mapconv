@@ -33,6 +33,7 @@ code field by field.
 | map-viewer-cod * | MIT | Call of Duty maps |
 | OpenIW2 * | GPL-2.0 | related Call of Duty 2 formats |
 | `cod2engine` * | AGPL-3.0 as declared; decompiled code | names of Call of Duty 2 lumps |
+| OpenAssetTools * | GPL-3.0-or-later | offsets in the zones of Call of Duty 4 and Black Ops |
 | DOOM-3-BFG * | GPL-3.0 with additional terms | `.bproc` |
 | X-Ray 1.0 engine source (`ixray-1.0-stsoc`) * | GSC Game World, not free | X-Ray levels |
 | Valve's Source SDK headers | Source SDK licence, not free | Source maps and models |
@@ -70,7 +71,7 @@ Community documents, not academic and not official.
 - idTech4 ModWiki, [MAP (file format)](https://modwiki.dhewm3.org/MAP_(file_format)).
 - COD Engine Research, Collision Map Asset for
   [Call of Duty 4](https://codresearch.dev/index.php/Collision_Map_Asset_(CoD4)) and
-  [Black Ops](https://codresearch.dev/index.php/Collision_Map_Asset_(BO1)). mapconv does not read those games yet.
+  [Black Ops](https://codresearch.dev/index.php/Collision_Map_Asset_(BO1)).
 - *Anomaly Modding Book*, [file formats](https://anomaly-modding-book.netlify.app/docs/references/file-formats). About a
   later S.T.A.L.K.E.R. engine than the one mapconv reads.
 

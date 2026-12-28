@@ -73,6 +73,9 @@ export_document :: proc(doc: ^ir.Document, d: ^diag.Diagnostics, format: ir.Form
 	if w.patches_lost > 0 {
 		diag.warn(d, "map.patches-lost", fmt.aprintf("%d curved surface(s) have no Valve 220 spelling and were left out", w.patches_lost))
 	}
+	if w.sheared > 0 {
+		diag.warn(d, "map.sheared-textures", fmt.aprintf("%d face(s) have a sheared texture, which the classic form cannot say; each keeps the closest mapping", w.sheared))
+	}
 	if w.csg > 0 {
 		diag.warn(d, "map.csg-op-unsupported", fmt.aprintf("%d brush(es) with a CSG operation other than add are written as solid geometry", w.csg))
 	}
@@ -86,6 +89,9 @@ choose_dialect :: proc(doc: ^ir.Document, format: ir.Format, sizes: map[string][
 		return .Valve
 	case .Doom3_MAP:
 		return .Primitive3
+	case .CoD1_MAP:
+		// The only spelling seen in the game's own files.
+		return .Classic
 	}
 	classic := true
 	for &brush in doc.brushes {
@@ -247,6 +253,11 @@ write_face :: proc(w: ^Writer, f: ^ir.Face, detail: bool) {
 		c, ok := to_classic(f.plane, texels(w, f))
 		if !ok {
 			w.sheared += 1
+			middle: geom.Vec3
+			for p in f.winding {
+				middle = geom.add(middle, geom.mul(p, 1 / f64(len(f.winding))))
+			}
+			c = nearest_classic(written, texels(w, f), middle)
 		}
 		fmt.sbprintf(&w.b, "%s %s %s %s %s %s", material, geom.f64_string(c.shift[0]), geom.f64_string(c.shift[1]), geom.f64_string(c.rotate), precise(c.scale[0]), precise(c.scale[1]))
 	case .Valve:
@@ -282,6 +293,9 @@ write_face :: proc(w: ^Writer, f: ^ir.Face, detail: bool) {
 			contents |= DETAIL_CONTENTS
 		}
 		fmt.sbprintf(&w.b, " %d %d %d", contents, flag(f.props[:], "map.surface"), flag(f.props[:], "map.value"))
+		if w.format == .CoD1_MAP {
+			strings.write_string(&w.b, " 0")
+		}
 	}
 	for p in f.props {
 		if !strings.has_prefix(p.key, "map.") {

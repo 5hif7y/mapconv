@@ -100,6 +100,33 @@ to_classic :: proc(plane: geom.Plane, uv: ir.TexProjection) -> (out: Classic, ok
 	return {shift = {u_offset, v_offset}, rotate = rotate, scale = {sx, sy}}, true
 }
 
+// nearest_classic straightens a sheared texture: u keeps its direction and size, v the part
+// of it square to u, and both keep their value in the middle of the face.
+nearest_classic :: proc(plane: geom.Plane, uv: ir.TexProjection, middle: geom.Vec3) -> Classic {
+	s, t, axis := base_axes(plane.normal)
+	u, _ := flatten(plane, axis, uv.u, uv.u_scale, uv.u_offset)
+	v, _ := flatten(plane, axis, uv.v, uv.v_scale, uv.v_offset)
+	us, ut := geom.dot(u, s), geom.dot(u, t)
+	ul := math.hypot(us, ut)
+	if ul < 1e-9 {
+		return {scale = {0.5, 0.5}}
+	}
+	across := (geom.dot(v, t) * us - geom.dot(v, s) * ut) / ul
+	if abs(across) < 1e-9 {
+		across = ul
+	}
+	straight := uv
+	straight.u = geom.mul(geom.add(geom.mul(s, us), geom.mul(t, ut)), 1 / ul)
+	straight.v = geom.mul(geom.add(geom.mul(s, -ut), geom.mul(t, us)), 1 / ul)
+	straight.u_scale, straight.v_scale = 1 / ul, 1 / across
+	straight.u_offset, straight.v_offset = 0, 0
+	a, b := ir.texel_at(uv, middle)
+	c, d := ir.texel_at(straight, middle)
+	straight.u_offset, straight.v_offset = a - c, b - d
+	out, _ := to_classic(plane, straight)
+	return out
+}
+
 // primitive_axes are the face axes a brush primitive's 2x3 matrix is written in.
 primitive_axes :: proc(n: geom.Vec3) -> (x, y: geom.Vec3) {
 	flat := math.hypot(n.x, n.y)

@@ -72,7 +72,11 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 			first[name] = i
 		}
 		number = first[name]
+		if material(&f, i).surface & SKY != 0 {
+			doc.skies[material_name(name)] = true
+		}
 	}
+	doc.skies_known = true
 	owned := make([]bool, count(&f, .Models))
 	defer delete(owned)
 	for entity, i in quake.read_entity_text(entity_text(&f), source_path, &d) {
@@ -126,6 +130,9 @@ report :: proc(b: ^Builder, owned: []bool, path: string) {
 		diag.info(b.d, "bsp59.portals", fmt.aprintf("%d portals and %d occluders only speed drawing up and are not converted", count(b.f, .Portals), count(b.f, .Occluders)), path)
 	}
 }
+
+// SKY is the surface flag of a sky.
+SKY :: 0x4
 
 material_name :: proc(name: string) -> string {
 	return strings.trim_prefix(name, "textures/")
@@ -244,9 +251,7 @@ import_brush :: proc(b: ^Builder, number: int, entity: ^ir.Entity, on: ^Owners) 
 	}
 	at := ir.add_brush(b.doc, out)
 	append(&entity.brushes, at)
-	for i in 0 ..< len(out.faces) {
-		add_owner(on, b.doc, at, i)
-	}
+	drawn.add_sides(&on.sides, b.doc, at)
 }
 
 import_collision :: proc(b: ^Builder, number: int, entity: ^ir.Entity, on: ^Owners) {
@@ -347,13 +352,6 @@ texture_curve :: proc(b: ^Builder, p: ^ir.Patch, number: int) {
 // Which drawn triangles the brushes and curves already account for
 // ---------------------------------------------------------------------------
 
-Plane_Key :: [4]int
-Cell_Key :: [3]int
-
-Owner :: struct {
-	brush, face: int,
-}
-
 Curve :: struct {
 	bounds:   geom.Aabb,
 	points:   []geom.Vec3,
@@ -361,31 +359,16 @@ Curve :: struct {
 }
 
 Owners :: struct {
-	sides:  map[Plane_Key][dynamic]Owner,
+	sides:  drawn.Sides,
 	curves: [dynamic]Curve,
 }
 
 owners_destroy :: proc(o: ^Owners) {
-	for _, list in o.sides {
-		delete(list)
-	}
-	delete(o.sides)
+	drawn.sides_destroy(&o.sides)
 	for c in o.curves {
 		delete(c.points)
 	}
 	delete(o.curves)
-}
-
-plane_key :: proc(p: geom.Plane) -> Plane_Key {
-	return {int(math.round(p.normal.x * 20)), int(math.round(p.normal.y * 20)), int(math.round(p.normal.z * 20)), int(math.round(p.dist))}
-}
-
-add_owner :: proc(o: ^Owners, doc: ^ir.Document, brush, face: int) {
-	key := plane_key(doc.brushes[brush].faces[face].plane)
-	if key not_in o.sides {
-		o.sides[key] = make([dynamic]Owner, 0, 2)
-	}
-	append(&o.sides[key], Owner{brush, face})
 }
 
 CURVE_STEPS :: 12
@@ -415,22 +398,6 @@ add_curve :: proc(o: ^Owners, p: ^ir.Patch, material: int) {
 
 within :: proc(b: geom.Aabb, p: geom.Vec3) -> bool {
 	return p.x >= b.min.x && p.y >= b.min.y && p.z >= b.min.z && p.x <= b.max.x && p.y <= b.max.y && p.z <= b.max.z
-}
-
-// on_brush: the middle of the triangle lies on a brush side that looks the same way.
-on_brush :: proc(b: ^Builder, on: ^Owners, p: [3]geom.Vec3, normal: geom.Vec3) -> bool {
-	middle := geom.div(geom.add(geom.add(p[0], p[1]), p[2]), 3)
-	base := plane_key({normal, geom.dot(normal, middle)})
-	for shift in 0 ..< 81 {
-		key := base + {shift % 3 - 1, shift / 3 % 3 - 1, shift / 9 % 3 - 1, shift / 27 - 1}
-		for owner in on.sides[key] {
-			face := &b.doc.brushes[owner.brush].faces[owner.face]
-			if geom.dot(face.plane.normal, normal) > 0.999 && abs(geom.plane_distance(face.plane, middle)) < 0.25 && drawn.inside(face, middle) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // on_curve: the three corners lie on a curve.
@@ -472,7 +439,7 @@ import_loose :: proc(b: ^Builder, number: int, entity: ^ir.Entity, on: ^Owners) 
 		}
 		// Clockwise from the front.
 		normal, ok := geom.normalize(geom.cross(geom.sub(p[2], p[0]), geom.sub(p[1], p[0])))
-		if !ok || on_brush(b, on, p, normal) || on_curve(on, p) {
+		if !ok || drawn.on_side(&on.sides, b.doc, p, normal) || on_curve(on, p) {
 			continue
 		}
 		b.loose += 1
