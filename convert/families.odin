@@ -88,9 +88,8 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	report_tally(&tally, dg)
 
 	changed := 0
-	swap_material :: proc(f: ^profile.Family, material: ^string, flags: u32, engine: Engine) -> bool {
-		// Bit 2 of the surface flags is "sky" in every id Tech 3 game.
-		if (engine == .IdTech3 && flags & 4 != 0) || profile.is_sky(f, material^) {
+	swap_material :: proc(doc: ^ir.Document, f: ^profile.Family, material: ^string) -> bool {
+		if doc.skies_known ? doc.skies[material^] : profile.is_sky(f, material^) {
 			material^ = "TOOLS/TOOLSSKYBOX"
 			return true
 		}
@@ -103,7 +102,7 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	hidden := 0
 	for &brush in doc.brushes {
 		for &face in brush.faces {
-			if swap_material(f, &face.material, face.flags, engine) {
+			if swap_material(doc, f, &face.material) {
 				changed += 1
 			} else if _, unseen := ir.find_property(face.props[:], "map.hidden"); unseen {
 				// The source compiler found that nobody can see it.
@@ -124,11 +123,11 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 		diag.info(dg, "convert.hidden-sides", fmt.aprintf("%d brush side(s) the source map does not draw get the nodraw texture", hidden))
 	}
 	for &patch in doc.patches {
-		changed += swap_material(f, &patch.material, 0, engine) ? 1 : 0
+		changed += swap_material(doc, f, &patch.material) ? 1 : 0
 	}
 	for &mesh in doc.meshes {
 		for &section in mesh.sections {
-			changed += swap_material(f, &section.material, 0, engine) ? 1 : 0
+			changed += swap_material(doc, f, &section.material) ? 1 : 0
 		}
 	}
 	if changed > 0 {
@@ -139,9 +138,14 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 // walls_by_contents reads what an invisible brush of a compiled map stops. The name of its
 // texture says it too, but every game adds names of its own.
 walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
-	SOLID, PLAYERS, MONSTERS :: 0x1, 0x10000, 0x20000
-	// Call of Duty: things thrown and shots.
-	MISSILES, SHOTS :: 0x80, 0x2000
+	SOLID :: 0x1
+	players, monsters, shots: u32 = 0x10000, 0x20000, 0
+	switch {
+	case doc.metadata.format == .CoD1_BSP:
+		shots = 0x80 | 0x2000 // things thrown, and shots
+	case strings.has_prefix(doc.metadata.variant, "rbsp"):
+		players, monsters, shots = 0x10, 0x20, 0x80
+	}
 	next_brush: for &brush in doc.brushes {
 		value, known := ir.property_f64(brush.props[:], "map.contents")
 		contents := u32(i64(value))
@@ -154,13 +158,13 @@ walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
 		}
 		wall := ""
 		switch {
-		case contents & PLAYERS != 0 && contents & MONSTERS != 0:
+		case contents & players != 0 && contents & monsters != 0:
 			wall = "TOOLS/TOOLSCLIP"
-		case contents & PLAYERS != 0:
+		case contents & players != 0:
 			wall = "TOOLS/TOOLSPLAYERCLIP"
-		case contents & MONSTERS != 0:
+		case contents & monsters != 0:
 			wall = "TOOLS/TOOLSNPCCLIP"
-		case contents & (MISSILES | SHOTS) != 0 && doc.metadata.format == .CoD1_BSP:
+		case contents & shots != 0:
 			wall = "TOOLS/TOOLSBLOCKBULLETS"
 		case:
 			continue
@@ -237,6 +241,9 @@ models_of_skip :: proc(doc: ^ir.Document) -> (changed: int) {
 
 // from_source is the way back.
 from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^diag.Diagnostics) {
+	if engine == .IdTech4 {
+		drop_compiler_solids(doc, dg)
+	}
 	tally: Tally
 	kept := make([dynamic]ir.Entity, 0, len(doc.entities))
 	outputs := 0
@@ -285,6 +292,56 @@ from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^
 	}
 	if changed > 0 {
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler textures renamed to the target's", changed))
+	}
+	if engine == .IdTech4 {
+		names_from_source(doc)
+	}
+}
+
+// drop_compiler_solids leaves out the solids that only direct Source's compiler. Doom 3 has
+// no texture for them, and any other one would make them walls.
+drop_compiler_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	directs :: proc(brush: ^ir.Brush) -> bool {
+		named := false
+		for face in brush.faces {
+			switch face.material {
+			case "TOOLS/TOOLSHINT", "TOOLS/TOOLSSKIP", "TOOLS/TOOLSAREAPORTAL", "TOOLS/TOOLSORIGIN", "TOOLS/TOOLSBLOCK_LOS":
+				named = true
+			case "TOOLS/TOOLSNODRAW":
+			case:
+				return false
+			}
+		}
+		return named
+	}
+	left_out := 0
+	sift :: proc(doc: ^ir.Document, list: ^[dynamic]int) -> (dropped: int) {
+		kept := 0
+		for number in list {
+			if directs(&doc.brushes[number]) {
+				dropped += 1
+				continue
+			}
+			list[kept] = number
+			kept += 1
+		}
+		resize(list, kept)
+		return
+	}
+	left_out += sift(doc, &doc.world.brushes)
+	entities := 0
+	for &e in doc.entities {
+		n := sift(doc, &e.brushes)
+		left_out += n
+		if n > 0 && len(e.brushes) + len(e.patches) + len(e.meshes) == 0 {
+			continue // nothing else described it
+		}
+		doc.entities[entities] = e
+		entities += 1
+	}
+	resize(&doc.entities, entities)
+	if left_out > 0 {
+		diag.info(dg, "convert.compiler-solids", fmt.aprintf("%d hint, skip, area portal and origin solid(s) were left out; Doom 3 divides its maps with visportal textures, which have to be placed by hand", left_out))
 	}
 }
 

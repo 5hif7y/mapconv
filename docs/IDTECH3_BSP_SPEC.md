@@ -54,6 +54,12 @@ q3map2 also carries a text that begins `I LOVE MY Q3MAP2` right after the header
 **Shader.** `char[64]` name without extension, `u32` surface flags, `u32` content flags. FAKK adds
 an `i32` curve subdivision, 0 for the default.
 
+The surface flag of a sky is `0x4`, but `0x2000` in Jedi Academy (RBSP): there the low five bits number
+what the surface is made of. Measured in the shaders of every map: `0x4` marks 27 skies of Quake 3 and 36
+of RTCW and nothing else, while in Jedi Academy it is on 118 floors, grates and walls, and `0x2000` is
+only on skies. The content flags of clips differ too. Players are stopped by `0x10000` and monsters by
+`0x20000`; in Jedi Academy by `0x10` and `0x20`, and `0x80` stops shots.
+
 **Plane.** `vec3` normal, `f32` distance; a point is on it when `normal . p = distance`. Planes come
 in pairs: number `n ^ 1` is the opposite of `n`.
 

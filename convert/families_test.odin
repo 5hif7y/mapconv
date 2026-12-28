@@ -5,6 +5,7 @@ import "core:testing"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../profile"
 import "../vmf"
 import "../xform"
 
@@ -179,7 +180,7 @@ QUAKE_ENTITIES :: `{
 }
 `
 
-@(private = "file")
+@(private)
 entity_named :: proc(doc: ^ir.Document, class_name: string) -> ^ir.Entity {
 	for &e in doc.entities {
 		if e.class_name == class_name {
@@ -189,7 +190,7 @@ entity_named :: proc(doc: ^ir.Document, class_name: string) -> ^ir.Entity {
 	return nil
 }
 
-@(private = "file")
+@(private)
 expect_key :: proc(t: ^testing.T, e: ^ir.Entity, key, want: string, loc := #caller_location) {
 	if e == nil {
 		testing.expect(t, false, "the entity is missing", loc = loc)
@@ -286,4 +287,69 @@ test_an_invisible_brush_with_a_ladder_side_is_all_ladder :: proc(t: ^testing.T) 
 	testing.expect(t, !ladder_brush(&brush), "nothing left to do")
 	testing.expect(t, !ladder_brush(&wall), "a drawn wall keeps its sides")
 	testing.expect_value(t, wall.faces[0].material, "base/wall")
+}
+
+// tool_cube is a cube of one texture, as a Source map holds it.
+@(private = "file")
+tool_text :: proc(t: ^testing.T, tool: string, to: ir.Format) -> string {
+	doc := ir.init_document(.Source_VMF, xform.source_1())
+	for material, i in ([]string{"BRICK/WALL", tool}) {
+		b := ir.make_brush(i == 0 ? "1" : "2", .Add)
+		for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+			append(&b.faces, ir.make_face({n, 32 + n.x * f64(i) * 128}, ir.default_tex_projection(), material))
+		}
+		ir.derive_windings(&b)
+		append(&doc.world.brushes, ir.add_brush(&doc, b))
+	}
+	d := diag.init()
+	source := vmf.export_document(&doc, &d)
+	testing.expect(t, !diag.has_errors(&d))
+	r := convert_text(source, "x.vmf", {to = to})
+	testing.expect(t, r.ok)
+	return r.output
+}
+
+@(test)
+test_source_tools_get_the_name_with_the_same_meaning :: proc(t: ^testing.T) {
+	Row :: struct {
+		tool, doom, quake: string,
+	}
+	for row in ([]Row {
+		{"TOOLS/TOOLSSKYBOX", "textures/skies/desert", "skies/blacksky"},
+		{"TOOLS/TOOLSPLAYERCLIP", "textures/common/player_clip", "common/clip"},
+		{"TOOLS/TOOLSNPCCLIP", "textures/common/monster_clip", "common/clipmonster"},
+		{"TOOLS/TOOLSCLIP", "textures/common/full_clip", "common/full_clip"},
+		{"TOOLS/TOOLSTRIGGER", "textures/common/trigger", "common/trigger"},
+		{"TOOLS/TOOLSNODRAW", "textures/common/caulk", "common/caulk"},
+		{"TOOLS/TOOLSINVISIBLE", "textures/common/nodrawsolid", "common/invisible"},
+	}) {
+		doom, quake := tool_text(t, row.tool, .Doom3_MAP), tool_text(t, row.tool, .Quake3_MAP)
+		testing.expectf(t, strings.contains(doom, ir.concat("\"", row.doom, "\"")), "%s in Doom 3", row.tool)
+		testing.expectf(t, strings.contains(quake, ir.concat(" ", row.quake, " ")), "%s in Quake 3", row.tool)
+	}
+	// Doom 3 has nothing like a hint: a wall in its place would close the room.
+	testing.expect_value(t, strings.count(tool_text(t, "TOOLS/TOOLSHINT", .Doom3_MAP), "brushDef3"), 1)
+	testing.expect_value(t, strings.count(tool_text(t, "TOOLS/TOOLSHINT", .Quake3_MAP), "common/hint"), 6)
+}
+
+@(test)
+test_a_sky_is_what_the_compiled_map_says :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Quake3_BSP, xform.id_tech_3())
+	doc.skies_known = true
+	doc.skies["mp/s_space"] = true
+	b := ir.make_brush("1", .Add)
+	for n, i in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+		face := ir.make_face({n, 32}, ir.default_tex_projection(), i == 0 ? "mp/s_space" : i == 1 ? "desert/decal_psky_groove" : "imperial/grate02")
+		face.flags = 4 // in Jedi Academy: hollow metal
+		append(&b.faces, face)
+	}
+	append(&doc.world.brushes, ir.add_brush(&doc, b))
+	d := diag.init()
+	to_source(&doc, family_of(.IdTech3), .IdTech3, &d)
+	testing.expect_value(t, doc.brushes[0].faces[0].material, "TOOLS/TOOLSSKYBOX")
+	testing.expect_value(t, doc.brushes[0].faces[1].material, "desert/decal_psky_groove")
+	testing.expect_value(t, doc.brushes[0].faces[2].material, "imperial/grate02")
+	// Without the compiler's word, the name decides.
+	testing.expect(t, profile.is_sky(family_of(.IdTech3), "skies/town"))
+	testing.expect(t, !profile.is_sky(family_of(.IdTech3), "base_floor/skylight1"))
 }

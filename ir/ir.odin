@@ -403,6 +403,9 @@ Document :: struct {
 	materials:  [dynamic]Material,
 	resources:  [dynamic]Resource,
 	extensions: [dynamic]Extension,
+	// skies: the materials a compiled map marks as sky, when skies_known. A text map marks none.
+	skies:       map[string]bool,
+	skies_known: bool,
 }
 
 Metadata :: struct {

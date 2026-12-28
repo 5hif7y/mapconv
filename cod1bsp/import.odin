@@ -72,7 +72,11 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 			first[name] = i
 		}
 		number = first[name]
+		if material(&f, i).surface & SKY != 0 {
+			doc.skies[material_name(name)] = true
+		}
 	}
+	doc.skies_known = true
 	owned := make([]bool, count(&f, .Models))
 	defer delete(owned)
 	for entity, i in quake.read_entity_text(entity_text(&f), source_path, &d) {
@@ -126,6 +130,9 @@ report :: proc(b: ^Builder, owned: []bool, path: string) {
 		diag.info(b.d, "bsp59.portals", fmt.aprintf("%d portals and %d occluders only speed drawing up and are not converted", count(b.f, .Portals), count(b.f, .Occluders)), path)
 	}
 }
+
+// SKY is the surface flag of a sky.
+SKY :: 0x4
 
 material_name :: proc(name: string) -> string {
 	return strings.trim_prefix(name, "textures/")

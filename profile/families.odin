@@ -12,6 +12,8 @@ Family :: struct {
 	tools:        []Mapping,
 	// tool_dirs are the directories those textures live in; the first one is written.
 	tool_dirs:    []string,
+	// sky is the texture written where the map had one, with its directory.
+	sky:          string,
 	// sky_words mark a sky texture when they appear in its name.
 	sky_words:    []string,
 	// spawn_height is how far above the floor a spawn point's origin sits. Source and
@@ -113,6 +115,7 @@ ID_TECH_3_TOOLS := []Mapping {
 	{"clipweap", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipweap_metal", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipweap_wood", "TOOLS/TOOLSBLOCKBULLETS", ""},
+	{"shotonlyclip", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clipmissile", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"missileclip", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"ladder", "TOOLS/TOOLSINVISIBLELADDER", ""},
@@ -273,6 +276,12 @@ ID_TECH_4_CLASSES := []Mapping {
 
 ID_TECH_4_TOOLS := []Mapping {
 	{"caulk", "TOOLS/TOOLSNODRAW", ""},
+	// The first row of a Source texture is the one written. aassolid, aasobstacle and visportal
+	// live in textures/editor/; the others in textures/common/.
+	{"player_clip", "TOOLS/TOOLSPLAYERCLIP", ""},
+	{"monster_clip", "TOOLS/TOOLSNPCCLIP", ""},
+	{"full_clip", "TOOLS/TOOLSCLIP", ""},
+	{"trigger", "TOOLS/TOOLSTRIGGER", ""},
 	{"nodraw", "TOOLS/TOOLSNODRAW", ""},
 	{"shadow", "TOOLS/TOOLSNODRAW", "it only casts a shadow"},
 	{"shadow2", "TOOLS/TOOLSNODRAW", "it only casts a shadow"},
@@ -294,21 +303,17 @@ ID_TECH_4_TOOLS := []Mapping {
 	{"trigair", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigflashlight", "TOOLS/TOOLSTRIGGER", ""},
 	{"nodrop", "TOOLS/TOOLSTRIGGER", "volume without collision"},
-	{"nodrawsolid", "TOOLS/TOOLSNODRAW", ""},
+	{"nodrawsolid", "TOOLS/TOOLSINVISIBLE", ""},
+	{"nodrawsolid", "TOOLS/TOOLSBLOCKBULLETS", ""},
 	{"clip", "TOOLS/TOOLSCLIP", ""},
-	{"player_clip", "TOOLS/TOOLSPLAYERCLIP", ""},
-	{"monster_clip", "TOOLS/TOOLSNPCCLIP", ""},
-	{"full_clip", "TOOLS/TOOLSCLIP", ""},
 	{"moveable_clip", "TOOLS/TOOLSTRIGGER", "stops movable objects only"},
 	{"ik_clip", "TOOLS/TOOLSTRIGGER", "stops feet only"},
-	{"trigger", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigonce", "TOOLS/TOOLSTRIGGER", ""},
 	{"trigmulti", "TOOLS/TOOLSTRIGGER", ""},
 	{"trighurt", "TOOLS/TOOLSTRIGGER", ""},
 	{"visportal", "TOOLS/TOOLSHINT", "visibility portal"},
 	{"ladder", "TOOLS/TOOLSINVISIBLELADDER", ""},
 	{"black", "TOOLS/TOOLSBLACK", ""},
-	{"skybox", "TOOLS/TOOLSSKYBOX", ""},
 }
 
 FAMILY_ID_TECH_3 := Family {
@@ -316,6 +321,7 @@ FAMILY_ID_TECH_3 := Family {
 	classes      = ID_TECH_3_CLASSES,
 	tools        = ID_TECH_3_TOOLS,
 	tool_dirs    = {"common/", "system/"},
+	sky          = "skies/blacksky",
 	sky_words    = {"skies/", "/sky", "sky_"},
 	spawn_height = 24,
 }
@@ -333,7 +339,8 @@ FAMILY_ID_TECH_4 := Family {
 	classes   = ID_TECH_4_CLASSES,
 	tools     = ID_TECH_4_TOOLS,
 	tool_dirs = {"textures/common/", "textures/editor/"},
-	sky_words = {"/skies/"},
+	sky       = "textures/skies/desert",
+	sky_words = {"/skies/", "/portal_sky"},
 }
 
 // X-Ray objects are described by scripts and configuration files. Only what a class name
@@ -395,6 +402,9 @@ family_tool_to_source :: proc(f: ^Family, material: string) -> (string, bool) {
 }
 
 family_tool_from_source :: proc(f: ^Family, material: string) -> (string, bool) {
+	if f.sky != "" && strings.equal_fold(material, "TOOLS/TOOLSSKYBOX") {
+		return f.sky, true
+	}
 	for m in f.tools {
 		if strings.equal_fold(m.target_class, material) {
 			return strings.concatenate({f.tool_dirs[0], m.source_class}), true
@@ -408,6 +418,10 @@ family_tool_from_source :: proc(f: ^Family, material: string) -> (string, bool) 
 
 is_sky :: proc(f: ^Family, material: string) -> bool {
 	lower := strings.to_lower(material, context.temp_allocator)
+	// A window in a roof, and what is drawn like the ground of a distant landscape.
+	if strings.contains(lower, "skylight") || strings.contains(lower, "psky_") {
+		return false
+	}
 	for word in f.sky_words {
 		if strings.contains(lower, word) {
 			return true

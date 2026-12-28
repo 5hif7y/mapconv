@@ -2,8 +2,10 @@ package convert
 
 import "core:strings"
 import "core:testing"
+import "../diag"
 import "../geom"
 import "../ir"
+import "../quake"
 
 @(private = "file")
 MAP :: `Version 2
@@ -82,4 +84,68 @@ test_a_size_list_turns_repeats_into_texels :: proc(t: ^testing.T) {
 	for item in res.diagnostics.items {
 		testing.expect(t, item.code != "convert.texture-size-unknown")
 	}
+}
+
+@(test)
+test_entities_are_linked_by_name_both_ways :: proc(t: ^testing.T) {
+	SOURCE :: `world { "id" "1" "classname" "worldspawn" }
+entity { "id" "2" "classname" "info_target" "targetname" "Spot" "origin" "0 0 0" }
+entity { "id" "3" "classname" "info_target" "targetname" "spot" "origin" "8 0 0" }
+entity { "id" "4" "classname" "trigger_look" "target" "spot" "parentname" "spot" "origin" "16 0 0" }
+`
+	there := convert_text(SOURCE, "x.vmf", {to = .Doom3_MAP})
+	testing.expect(t, there.ok)
+	names := make(map[string]bool)
+	defer delete(names)
+	for e in there.doc.entities {
+		name, ok := ir.property_string(e.props[:], "name")
+		testing.expect(t, ok && name not_in names, "every entity has a name of its own")
+		names[name] = true
+	}
+	look := entity_named(&there.doc, "trigger_look")
+	expect_key(t, look, "target", "Spot")
+	expect_key(t, look, "target_1", "spot_1")
+	expect_key(t, look, "bind", "spot")
+
+	back := convert_text(there.output, "x.map", {to = .Source_VMF})
+	testing.expect(t, back.ok)
+	named := 0
+	for e in back.doc.entities {
+		_, has := ir.find_property(e.props[:], "targetname")
+		named += has ? 1 : 0
+	}
+	testing.expect_value(t, named, 2)
+	expect_key(t, entity_named(&back.doc, "trigger_look"), "parentname", "spot")
+}
+
+@(test)
+test_a_still_object_is_part_of_the_level :: proc(t: ^testing.T) {
+	object :: proc(name, keys: string) -> ir.Entity {
+		e := ir.make_entity("", "func_static")
+		ir.push_property(&e.props, "name", name, name)
+		if keys != "" {
+			ir.push_property(&e.props, keys, "1", "1")
+		}
+		return e
+	}
+	doc := ir.init_document(.Doom3_MAP, quake.frame_of(.Doom3_MAP))
+	for row in ([][2]string{{"func_static_1", ""}, {"func_static_2", "noclipmodel"}, {"secret_wall", ""}, {"func_static_3", "_color"}, {"func_static_4", ""}}) {
+		e := object(row[0], row[1])
+		b := ir.make_brush("1", .Add)
+		for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+			append(&b.faces, ir.make_face({n, 8}, ir.default_tex_projection(), "textures/base_wall/panel"))
+		}
+		append(&e.brushes, ir.add_brush(&doc, b))
+		ir.add_entity(&doc, e)
+	}
+	button := ir.make_entity("", "trigger_once")
+	ir.push_property(&button.props, "target0", "func_static_4", "func_static_4")
+	ir.add_entity(&doc, button)
+	d := diag.init()
+	id_tech_4_to_source(&doc, &d)
+	testing.expect_value(t, len(doc.world.brushes), 2)
+	testing.expect_value(t, len(doc.entities), 4)
+	testing.expect(t, doc.brushes[0].detail && !doc.brushes[1].detail)
+	expect_key(t, &doc.entities[1], "targetname", "secret_wall")
+	expect_key(t, &doc.entities[2], "targetname", "func_static_4")
 }
