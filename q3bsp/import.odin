@@ -26,6 +26,8 @@ Builder :: struct {
 	flares:      int,
 	open_brush:  int,
 	bad_surface: int,
+	open_air:    []bool, // by brush: listed in a leaf the player can be in
+	details:     int,
 }
 
 import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d: diag.Diagnostics) {
@@ -38,7 +40,7 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 		return
 	}
 	doc.metadata.variant = variant_name(f.variant)
-	for lump in ([]Lump{.Entities, .Shaders, .Planes, .Models, .Brushes, .Brush_Sides, .Vertices, .Indices, .Surfaces}) {
+	for lump in ([]Lump{.Entities, .Shaders, .Planes, .Leafs, .Leaf_Brushes, .Models, .Brushes, .Brush_Sides, .Vertices, .Indices, .Surfaces}) {
 		if why := check(&f, lump); why != "" {
 			diag.err(&d, "bsp3.bad-lump", why, source_path)
 			return
@@ -56,11 +58,16 @@ import_document :: proc(data: []u8, source_path: string) -> (doc: ir.Document, d
 	b.materials = make(map[string]int)
 	defer delete(b.materials)
 	defer drawn.destroy(&b.mapper)
+	b.open_air = brushes_in_open_air(&f)
+	defer delete(b.open_air)
 	import_entities(&b, source_path)
 
 	fmt_report :: proc(b: ^Builder, path: string) {
 		if b.unmapped > 0 {
 			diag.info(b.d, "bsp3.undrawn-sides", fmt.aprintf("%d of %d brush sides have no drawn surface (hidden, clip or tool faces); they keep their material with a default mapping", b.unmapped, b.unmapped + b.mapped), path)
+		}
+		if b.details > 0 {
+			diag.info(b.d, "bsp3.detail", fmt.aprintf("%d solid(s) lie where the player can be, so they were detail; the compiled map does not say it", b.details), path)
 		}
 		if b.bevels > 0 {
 			diag.info(b.d, "bsp3.bevels-dropped", fmt.aprintf("%d side(s) the compiler added for collision bound nothing and were dropped", b.bevels), path)
@@ -172,6 +179,25 @@ collect_mapping :: proc(b: ^Builder, s: Surface) {
 	}
 }
 
+CONTENTS_SOLID :: 1
+
+// brushes_in_open_air finds the detail brushes. The compilers clear the flag that says so, but
+// not what it did: only the other solids close a leaf, so one that is listed in a leaf where the
+// player can be was detail.
+brushes_in_open_air :: proc(f: ^File) -> []bool {
+	open_air := make([]bool, count(f, .Brushes))
+	for i in 1 ..< count(f, .Leafs) {
+		cluster, first, brushes := leaf(f, i)
+		if cluster < 0 {
+			continue
+		}
+		for n in first ..< first + brushes {
+			open_air[leaf_brush(f, n)] = true
+		}
+	}
+	return open_air
+}
+
 import_brush :: proc(b: ^Builder, number: int, entity: ^ir.Entity) {
 	record := brush(b.f, number)
 	out := ir.make_brush(fmt.aprintf("%d", number + 1), .Add)
@@ -207,6 +233,14 @@ import_brush :: proc(b: ^Builder, number: int, entity: ^ir.Entity) {
 	}
 	contents := shader(b.f, record.shader).contents
 	out.detail = contents & quake.DETAIL_CONTENTS != 0
+	if !out.detail && contents & CONTENTS_SOLID != 0 && b.open_air[number] {
+		sky := false
+		for face in out.faces {
+			sky ||= face.flags & sky_flag(b.f.variant) != 0
+		}
+		out.detail = !sky
+		b.details += sky ? 0 : 1
+	}
 	ir.push_property(&out.props, "map.contents", f64(contents))
 	for &face, i in out.faces {
 		ir.add_material(b.doc, &b.materials, face.material)

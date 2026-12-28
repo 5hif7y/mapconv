@@ -200,3 +200,30 @@ test_a_side_that_repeats_another_is_not_written_for_doom_3 :: proc(t: ^testing.T
 	testing.expect_value(t, count(convert_text(far, "x.map", {to = .Doom3_MAP}).output), 7)
 	testing.expect(t, strings.contains(convert_text(near, "x.map", {to = .Quake3_MAP}).output, "caulk"))
 }
+
+// Doom 3 has no detail: it leaves the world, one object for each block of it, and comes back
+// as detail.
+@(test)
+test_detail_becomes_objects_in_doom_3_and_comes_back :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Source_VMF, quake.frame_of(.Doom3_MAP))
+	for x, i in ([]f64{0, 100, 200, 5000}) {
+		b := ir.make_brush("", .Add)
+		for axis in ([]geom.Vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}) {
+			append(&b.faces, ir.make_face({axis, axis.x * x + 16}, ir.default_tex_projection(), "base/a"))
+			append(&b.faces, ir.make_face({geom.mul(axis, -1), -axis.x * x + 16}, ir.default_tex_projection(), "base/a"))
+		}
+		ir.derive_windings(&b)
+		b.detail = i > 0
+		append(&doc.world.brushes, ir.add_brush(&doc, b))
+	}
+	solids, objects := details_to_objects(&doc)
+	testing.expect_value(t, solids, 3)
+	testing.expect_value(t, objects, 2)
+	testing.expect_value(t, len(doc.world.brushes), 1)
+	testing.expect_value(t, len(doc.entities[0].brushes), 2)
+	names_from_source(&doc)
+	d := diag.init()
+	id_tech_4_to_source(&doc, &d)
+	testing.expect_value(t, len(doc.world.brushes), 4)
+	testing.expect(t, !doc.brushes[0].detail && doc.brushes[3].detail)
+}

@@ -241,6 +241,16 @@ brush :: proc(f: ^File, i: int) -> Brush {
 	return {int_at(f.data, o), int_at(f.data, o + 4), int_at(f.data, o + 8)}
 }
 
+// leaf gives the visibility cluster of a leaf, -1 where nobody can be, and its range of leaf brushes.
+leaf :: proc(f: ^File, i: int) -> (cluster, first_brush, brushes: int) {
+	o := at(f, .Leafs, i)
+	return int_at(f.data, o), int_at(f.data, o + 40), int_at(f.data, o + 44)
+}
+
+leaf_brush :: proc(f: ^File, i: int) -> int {
+	return int_at(f.data, at(f, .Leaf_Brushes, i))
+}
+
 brush_side :: proc(f: ^File, i: int) -> (plane, shader: int) {
 	o := at(f, .Brush_Sides, i)
 	return int_at(f.data, o), int_at(f.data, o + 4)

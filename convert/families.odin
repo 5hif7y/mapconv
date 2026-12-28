@@ -392,8 +392,46 @@ from_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^
 		diag.info(dg, "convert.tool-textures", fmt.aprintf("%d face(s) with compiler textures renamed to the target's", changed))
 	}
 	if engine == .IdTech4 {
+		if n, objects := details_to_objects(doc); n > 0 {
+			diag.info(dg, "convert.detail-objects", fmt.aprintf("%d detail solid(s) became %d func_static object(s): Doom 3 has no detail, and as solids of the world they would divide it", n, objects))
+		}
 		names_from_source(doc)
 	}
+}
+
+// DETAIL_CELL is the side of the blocks of the world whose detail makes one object, so that
+// what is far away is not drawn with what is near.
+DETAIL_CELL :: 1024.0
+
+// details_to_objects takes the detail out of the solids that divide and close the level, as
+// the authors of Doom 3 do.
+details_to_objects :: proc(doc: ^ir.Document) -> (solids, objects: int) {
+	cells := make(map[[3]int]int)
+	defer delete(cells)
+	kept := make([dynamic]int, 0, len(doc.world.brushes))
+	for number in doc.world.brushes {
+		brush := &doc.brushes[number]
+		if !brush.detail {
+			append(&kept, number)
+			continue
+		}
+		box := ir.brush_bounds(brush)
+		middle := geom.mul(geom.add(box.min, box.max), 0.5 / DETAIL_CELL)
+		cell := [3]int{int(math.floor(middle.x)), int(math.floor(middle.y)), int(math.floor(middle.z))}
+		at, seen := cells[cell]
+		if !seen {
+			at = len(doc.entities)
+			cells[cell] = at
+			ir.add_entity(doc, ir.make_entity("", "func_static"))
+			objects += 1
+		}
+		brush.detail = false
+		append(&doc.entities[at].brushes, number)
+		solids += 1
+	}
+	delete(doc.world.brushes)
+	doc.world.brushes = kept
+	return
 }
 
 // drop_compiler_solids leaves out the solids that only direct Source's compiler. Doom 3 has

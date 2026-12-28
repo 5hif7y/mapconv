@@ -78,7 +78,8 @@ build :: proc(v: Variant) -> []u8 {
 	for n, i in NORMALS {
 		put_f32(&lumps[.Planes], n.x, n.y, n.z, DISTS[i])
 	}
-	put_i32(&lumps[.Nodes], 1, -1, -1, 0, 0, 0, 64, 64, 64)
+	put_i32(&lumps[.Nodes], 1, -2, -2, 0, 0, 0, 64, 64, 64)
+	put_i32(&lumps[.Leafs], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	put_i32(&lumps[.Leafs], 0, 0, 0, 0, 0, 64, 64, 64, 0, 1, 0, 1)
 	put_i32(&lumps[.Leaf_Surfaces], 0)
 	put_i32(&lumps[.Leaf_Brushes], 0)
@@ -132,7 +133,7 @@ build :: proc(v: Variant) -> []u8 {
 		}
 	}
 	if v == .FAKK_12 {
-		put_i32(&lumps[.Entity_Lights_Vis], -1)
+		put_i32(&lumps[.Entity_Lights_Vis], -1, -1)
 		for _ in 0 ..< 8 * 52 {
 			append(&lumps[.Light_Defs], 0)
 		}
@@ -271,5 +272,26 @@ test_truncated_files_are_refused :: proc(t: ^testing.T) {
 	for size in ([]int{0, 7, 100, len(data) / 2}) {
 		_, d := import_document(data[:size], "cut.bsp")
 		testing.expectf(t, diag.has_errors(&d), "%d bytes were accepted", size)
+	}
+}
+
+// The compilers clear the detail flag. A solid listed in a leaf with a cluster was detail; one
+// that made its leaf solid was not.
+@(test)
+test_detail_is_told_by_the_leaves :: proc(t: ^testing.T) {
+	for v in VARIANTS {
+		for cluster in ([]int{0, -1}) {
+			data := build(v)
+			f, reason := open(data)
+			testing.expect_value(t, reason, "")
+			for i in 0 ..< count(&f, .Shaders) {
+				_ = endian.put_u32(data[at(&f, .Shaders, i) + 64:], .Little, 0) // no sky
+				_ = endian.put_u32(data[at(&f, .Shaders, i) + 68:], .Little, 1)
+			}
+			_ = endian.put_i32(data[at(&f, .Leafs, 1):], .Little, i32(cluster))
+			doc, _ := import_document(data, "cube.bsp")
+			testing.expect_value(t, doc.brushes[doc.world.brushes[0]].detail, cluster == 0)
+			testing.expect(t, !doc.brushes[doc.entities[0].brushes[0]].detail, "a door is no part of the world")
+		}
 	}
 }
