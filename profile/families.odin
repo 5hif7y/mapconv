@@ -91,6 +91,17 @@ ID_TECH_3_CLASSES := []Mapping {
 	{"trigger_use", "trigger_multiple", "it waits for the use key"},
 	{"trigger_lookat", "trigger_look", ""},
 	{"trigger_damage", "trigger_multiple", "it waits for damage"},
+	// Call of Duty 4.
+	{"mp_dm_spawn", "info_player_deathmatch", ""},
+	{"mp_tdm_spawn", "info_player_deathmatch", "the team is chosen in play"},
+	{"mp_tdm_spawn_axis_start", "info_player_terrorist", "axis spawn at the start"},
+	{"mp_tdm_spawn_allies_start", "info_player_counterterrorist", "allied spawn at the start"},
+	{"mp_sd_spawn_attacker", "info_player_terrorist", "spawn of one mode"},
+	{"mp_sd_spawn_defender", "info_player_counterterrorist", "spawn of one mode"},
+	{"mp_global_intermission", "point_viewcontrol", "intermission camera"},
+	{"script_struct", "info_target", ""},
+	{"trigger_radius", "trigger_multiple", "a cylinder told by its keys"},
+	{"trigger_use_touch", "trigger_multiple", "it waits for the use key"},
 	{"props_skyportal", "sky_camera", "3D skybox origin"},
 	{"misc_skyportal", "sky_camera", "3D skybox origin"},
 }
@@ -429,6 +440,15 @@ family_tool_to_source :: proc(f: ^Family, material: string) -> (string, bool) {
 		for m in f.tools {
 			if strings.equal_fold(m.source_class, name) {
 				return m.target_class, true
+			}
+		}
+		// Call of Duty has a clip for each sound a step makes. What it stops is in the
+		// contents of the solid, which are read next.
+		if f.name == "idtech3" && dir == "common/" {
+			for prefix in ([]string{"clip_", "vehicleclip"}) {
+				if strings.has_prefix(name, prefix) {
+					return "TOOLS/TOOLSCLIP", true
+				}
 			}
 		}
 		// Quake 3 ladders and one-way clips carry a direction in the name.

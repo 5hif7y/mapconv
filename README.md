@@ -84,6 +84,7 @@ brushes, missing materials) without writing anything.
 | id Tech 3 BSP (Quake 3, RTCW, ET, Jedi Academy, FAKK2) | yes | no | [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) |
 | GoldSrc BSP 30 (Half-Life) | yes | no | solids rebuilt from the tree; [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) |
 | Call of Duty BSP (IBSP 59) | yes | no | [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) |
+| Call of Duty 4 zone (`.ff`, the level without its drawing) | yes | no | [COD4_ZONE_SPEC.md](docs/COD4_ZONE_SPEC.md) |
 | S.T.A.L.K.E.R. level (Shadow of Chernobyl) | yes | no | meshes, trees, collision, objects; [XRAY_LEVEL_SPEC.md](docs/XRAY_LEVEL_SPEC.md) |
 | Doom 3 BFG `.bproc` | yes | no | drawn triangles; [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) |
 | Source 2, other engines | no | no | separate research |
@@ -100,6 +101,7 @@ Each one is meant to be enough to write a reader without another source.
 | [IDTECH3_BSP_SPEC.md](docs/IDTECH3_BSP_SPEC.md) | compiled maps of Quake 3, RTCW, ET, Jedi Academy, FAKK2 |
 | [GOLDSRC_BSP_SPEC.md](docs/GOLDSRC_BSP_SPEC.md) | compiled Half-Life maps |
 | [COD1_BSP_SPEC.md](docs/COD1_BSP_SPEC.md) | compiled Call of Duty maps |
+| [COD4_ZONE_SPEC.md](docs/COD4_ZONE_SPEC.md) | Call of Duty 4 levels |
 | [QUAKE_MAP_SPEC.md](docs/QUAKE_MAP_SPEC.md) | the `.map` dialects of the Quake family |
 | [IDTECH4_SPEC.md](docs/IDTECH4_SPEC.md) | Doom 3 BFG `.map` and `.bproc` |
 | [T3D_SPEC.md](docs/T3D_SPEC.md) | Unreal Engine 3 editor text |

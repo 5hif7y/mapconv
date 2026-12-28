@@ -122,6 +122,9 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	if n := models_of_skip(doc); n > 0 {
 		diag.info(dg, "convert.skip-models", fmt.aprintf("%d moving object(s) made only of invisible brushes keep their shape as trigger or nodraw brushes", n))
 	}
+	if n := drop_unseen_volumes(doc); n > 0 {
+		diag.info(dg, "convert.unseen-volumes", fmt.aprintf("%d solid(s) of the level that neither show nor stop anything were left out", n))
+	}
 	if hidden > 0 {
 		diag.info(dg, "convert.hidden-sides", fmt.aprintf("%d brush side(s) the source map does not draw get the nodraw texture", hidden))
 	}
@@ -138,13 +141,17 @@ to_source :: proc(doc: ^ir.Document, f: ^profile.Family, engine: Engine, dg: ^di
 	}
 }
 
+is_call_of_duty :: proc(doc: ^ir.Document) -> bool {
+	return doc.metadata.format == .CoD1_BSP || doc.metadata.format == .CoD4_Zone
+}
+
 // walls_by_contents reads what an invisible brush of a compiled map stops. The name of its
 // texture says it too, but every game adds names of its own.
 walls_by_contents :: proc(doc: ^ir.Document) -> (changed: int) {
 	SOLID :: 0x1
 	players, monsters, shots: u32 = 0x10000, 0x20000, 0
 	switch {
-	case doc.metadata.format == .CoD1_BSP:
+	case is_call_of_duty(doc):
 		shots = 0x80 | 0x2000 // things thrown, and shots
 	case strings.has_prefix(doc.metadata.variant, "rbsp"):
 		players, monsters, shots = 0x10, 0x20, 0x80
@@ -210,7 +217,7 @@ passable_solids :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 		for face in brush.faces {
 			drawn ||= !strings.has_prefix(face.material, "TOOLS/")
 		}
-		if known && drawn && contents & fog_bit != 0 && contents & 1 == 0 && doc.metadata.format != .CoD1_BSP {
+		if known && drawn && contents & fog_bit != 0 && contents & 1 == 0 && !is_call_of_duty(doc) {
 			fogs += 1
 			continue
 		}
@@ -252,6 +259,37 @@ ladder_brush :: proc(brush: ^ir.Brush) -> bool {
 		face.material = LADDER
 	}
 	return true
+}
+
+// drop_unseen_volumes takes out the solids of the level that nobody sees or touches: they
+// spoke to the game or to a compiler. Outside an entity another engine makes them walls.
+drop_unseen_volumes :: proc(doc: ^ir.Document) -> (dropped: int) {
+	kept := 0
+	for number in doc.world.brushes {
+		brush := &doc.brushes[number]
+		value, known := ir.property_f64(brush.props[:], "map.contents")
+		// Solid, and what the clips of each game stop, liquids included.
+		inert := known && u32(i64(value)) & ~u32(0xF8000000) == 0
+		tools := len(brush.faces) > 0
+		triggers := tools
+		for face in brush.faces {
+			tools &&= strings.has_prefix(face.material, "TOOLS/") || strings.has_prefix(face.material, "common/")
+			triggers &&= face.material == "TOOLS/TOOLSTRIGGER"
+			// These speak to Source's compiler too.
+			switch face.material {
+			case "TOOLS/TOOLSHINT", "TOOLS/TOOLSSKIP", "TOOLS/TOOLSAREAPORTAL", "TOOLS/TOOLSINVISIBLELADDER", "TOOLS/TOOLSSKYBOX":
+				tools = false
+			}
+		}
+		if triggers || inert && tools {
+			dropped += 1
+			continue
+		}
+		doc.world.brushes[kept] = number
+		kept += 1
+	}
+	resize(&doc.world.brushes, kept)
+	return
 }
 
 // models_of_skip repaints the entities whose brushes are all skip or hint. vbsp throws
