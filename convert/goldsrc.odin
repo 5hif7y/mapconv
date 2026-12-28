@@ -1,10 +1,12 @@
 package convert
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import "../diag"
 import "../geom"
 import "../ir"
+import "../quake"
 
 // What GoldSrc's compiler demands of a map beyond its grammar.
 
@@ -85,10 +87,22 @@ short_names :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 // one_content makes every side of a solid agree on what it is: GoldSrc refuses a solid
 // that is part clip and part wall, or part hint and part null.
 one_content :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
-	clips, skies := 0, 0
+	clips, skies, moving := 0, 0, 0
+	for e in doc.entities {
+		for i in e.brushes {
+			found := false
+			for &face in doc.brushes[i].faces {
+				if strings.equal_fold(face.material, "sky") {
+					face.material = "null"
+					found = true
+				}
+			}
+			moving += found ? 1 : 0
+		}
+	}
 	for &brush in doc.brushes {
 		hint, clip := false, false
-		sky, drawn := 0.0, 0.0
+		sky, drawn, liquid := 0.0, 0.0, 0.0
 		for &face in brush.faces {
 			area := len(face.winding) >= 3 ? geom.polygon_area(face.winding[:]) : 0
 			switch strings.to_lower(face.material, context.temp_allocator) {
@@ -100,13 +114,25 @@ one_content :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 				sky += area
 			case "", "null", "bevel":
 			case:
-				drawn += area
+				if is_liquid(face.material) {
+					liquid += area
+				} else {
+					drawn += area
+				}
 			}
 		}
 		swap :: proc(brush: ^ir.Brush, from, to: string) {
 			for &face in brush.faces {
 				if strings.equal_fold(face.material, from) {
 					face.material = to
+				}
+			}
+		}
+		if liquid > 0 && drawn + sky > 0 {
+			// The sides of real water are all liquid: this is a wall that touches it.
+			for &face in brush.faces {
+				if is_liquid(face.material) {
+					face.material = "null"
 				}
 			}
 		}
@@ -138,8 +164,92 @@ one_content :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 	if clips > 0 {
 		diag.info(dg, "convert.clip-solids", fmt.aprintf("%d invisible wall(s) with a drawn side become solid for everything, shots too", clips))
 	}
+	if moving > 0 {
+		diag.info(dg, "convert.sky-objects", fmt.aprintf("%d solid(s) of moving objects lose their sky, which GoldSrc allows only in the world", moving))
+	}
 	if skies > 0 {
 		diag.warn(dg, "convert.sky-solids", fmt.aprintf("%d solid(s) were part sky and part wall, which GoldSrc does not allow; each became what most of it was", skies))
+	}
+}
+
+@(private = "file")
+is_liquid :: proc(name: string) -> bool {
+	return len(name) > 0 && (name[0] == '!' || name[0] == '*')
+}
+
+// SPLINTER is the size under which the compiler loses the shape of a solid when two of its
+// dimensions are smaller, and FILM when one is.
+SPLINTER :: 1.0
+FILM :: 0.2
+
+// remove_splinters deals with the crumbs that rebuilding solids from a tree leaves behind: the
+// compiler stretches them to the edge of the world and stops. One that lies along the axes
+// becomes a box of whole units that nobody sees, and so leaves no crack. A slanted one,
+// whose box would stand in the way, is left out.
+remove_splinters :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+	Tally :: struct {
+		boxed, dropped: int,
+	}
+	clean :: proc(doc: ^ir.Document, list: ^[dynamic]int, tally: ^Tally) {
+		out := make([dynamic]int, 0, len(list))
+		for number in list {
+			brush := &doc.brushes[number]
+			points := make([dynamic]geom.Vec3, context.temp_allocator)
+			for &face in brush.faces {
+				append(&points, ..face.winding[:])
+			}
+			if len(points) == 0 {
+				append(&out, number)
+				continue
+			}
+			// The least width between a side and the corner farthest from it, the volume, and
+			// the length: what is left of the volume is the width in the third direction.
+			width, volume := f64(1e30), 0.0
+			for &face in brush.faces {
+				if len(face.winding) < 3 {
+					continue
+				}
+				depth := 0.0
+				for v in points {
+					depth = max(depth, -geom.plane_distance(face.plane, v))
+				}
+				width = min(width, depth)
+				volume -= geom.polygon_area(face.winding[:]) * geom.plane_distance(face.plane, points[0]) / 3
+			}
+			box := geom.aabb_from_points(points[:])
+			size := geom.sub(box.max, box.min)
+			across := volume / max(width * geom.length(size), 1e-9)
+			if width >= FILM && (width >= SPLINTER || across >= SPLINTER) {
+				append(&out, number)
+				continue
+			}
+			if int(size.x < SPLINTER) + int(size.y < SPLINTER) + int(size.z < SPLINTER) < 2 {
+				tally.dropped += 1
+				continue
+			}
+			low := geom.Vec3{math.floor(box.min.x), math.floor(box.min.y), math.floor(box.min.z)}
+			high := geom.Vec3{math.ceil(box.max.x), math.ceil(box.max.y), math.ceil(box.max.z)}
+			clear(&brush.faces)
+			for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+				corner := n.x + n.y + n.z > 0 ? high : low
+				append(&brush.faces, ir.make_face({n, geom.dot(n, corner)}, quake.classic_projection(n, {0, 0}, 0, {1, 1}), "null"))
+			}
+			ir.derive_windings(brush)
+			tally.boxed += 1
+			append(&out, number)
+		}
+		// An object needs a solid, whatever its size.
+		if len(out) > 0 {
+			list^ = out
+		}
+	}
+	tally: Tally
+	clean(doc, &doc.world.brushes, &tally)
+	for &e in doc.entities {
+		clean(doc, &e.brushes, &tally)
+	}
+	if tally.boxed + tally.dropped > 0 {
+		diag.info(dg, "convert.splinters", fmt.aprintf("%d crumb(s) too thin for the compiler became invisible boxes of whole units and %d were left out", tally.boxed, tally.dropped))
 	}
 }
 

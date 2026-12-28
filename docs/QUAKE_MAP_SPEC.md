@@ -48,6 +48,10 @@ v = (sin r . s + cos r . t) / scale_y + shift_y
 
 **Valve 220** stores both axes and has no implied projection.
 
+GoldSrc's compiler tells the format by worldspawn's `"mapversion" "220"` and not by the faces. It also wants
+texture names of 15 letters at most, one content per solid, no two sides on a plane, and no solid
+thinner than about 0.2 units. mapconv adapts the map to all of it when it writes Valve 220.
+
 **Brush primitives** store whole textures, not texels: `s = a X + b Y + c`, `t = d X + e Y + f`, with
 X and Y the point along two face axes. For a normal n they are `X = (-sin z, cos z, 0)` and
 `Y = (n.z cos z, n.z sin z, -|n.xy|)`, z being the yaw of the normal and 0 for floors and ceilings.

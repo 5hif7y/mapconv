@@ -678,6 +678,7 @@ fit_target :: proc(res: ^Result) {
 	case .Quake3_MAP, .Doom3_MAP, .Valve_220:
 		displacements_to_patches(doc, dg)
 		if res.target_format == .Valve_220 {
+			remove_splinters(doc, dg)
 			single_sides(doc, dg)
 			one_content(doc, dg)
 			short_names(doc, dg)
