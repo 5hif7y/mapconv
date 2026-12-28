@@ -481,6 +481,11 @@ convert_bytes :: proc(data: []u8, source_path: string, opts: Options) -> Result 
 	if res.target_format == .Source_VMF && crossing && source_engine != .Unreal {
 		center_world(&res.doc, &res.diagnostics)
 	}
+	if res.target_format == .Valve_220 && crossing {
+		// GoldSrc sends places within 4096 units of the middle. A larger map is centered too: its
+		// compiler goes further.
+		center_world(&res.doc, &res.diagnostics, GOLDSRC_HALF)
+	}
 	if res.target_format == .Source_VMF && crossing {
 		tool_patches_to_brushes(&res.doc, &res.diagnostics)
 	}
@@ -650,16 +655,17 @@ SOURCE_MAX_BRUSHES :: 8192
 
 // SOURCE_HALF is where Source's world ends on each axis, less some room for the compiler.
 SOURCE_HALF :: 16384.0 - 64
+GOLDSRC_HALF :: 4096.0
 
 // center_world moves a map that lies past Source's limits to the middle, when it fits.
-center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
+center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics, limit := SOURCE_HALF) {
 	low, high := world_bounds(doc)
 	by: [3]f64
 	for axis in 0 ..< 3 {
-		if low[axis] >= -SOURCE_HALF && high[axis] <= SOURCE_HALF || low[axis] > high[axis] {
+		if low[axis] >= -limit && high[axis] <= limit || low[axis] > high[axis] {
 			continue
 		}
-		if high[axis] - low[axis] > 2 * SOURCE_HALF {
+		if limit == SOURCE_HALF && high[axis] - low[axis] > 2 * limit {
 			diag.warn(dg, "convert.world-too-large", fmt.aprintf("the map spans %.0f x %.0f x %.0f units and Source's world has 32768 on each axis; vbsp refuses it or accepts a map that is out of bounds", high.x - low.x, high.y - low.y, high.z - low.z))
 			return
 		}
@@ -680,7 +686,7 @@ center_world :: proc(doc: ^ir.Document, dg: ^diag.Diagnostics) {
 			e.origin = geom.add(e.origin, shift)
 		}
 	}
-	diag.warn(dg, "convert.world-moved", fmt.aprintf("the map lay past Source's limits and was moved by (%.0f, %.0f, %.0f)", shift.x, shift.y, shift.z))
+	diag.warn(dg, "convert.world-moved", fmt.aprintf("the map lay past the target's limits and was moved by (%.0f, %.0f, %.0f)", shift.x, shift.y, shift.z))
 }
 
 // fit_target expresses curves, meshes, detail and texture units the way the target

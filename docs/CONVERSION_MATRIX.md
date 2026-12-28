@@ -29,12 +29,12 @@ does not count as equal; the section below lists those.
 | Source 1 (CSSO) | read back 83/83 | read back 83/83 | read back 83/83 | read back 83/83 | read back 83/83 | untested | - | - |
 | GoldSrc (Half-Life) | **built** 124/125, read back 125/125 | **built** 124/125, read back 125/125 | **built** 125/125, read back 125/125 | read back 125/125 | read back 125/125 | untested | - | - |
 | Quake 3 | **built** 36/36, read back 36/36 | **built** 36/36, read back 36/36 | **built** 36/36, read back 36/36 | read back 36/36 | read back 36/36 | untested | - | - |
-| RTCW | **built** 47/47, read back 47/47 | read back 47/47 | **built** 47/47, read back 47/47 | read back 47/47 | read back 47/47 | untested | - | - |
+| RTCW | **built** 47/47, read back 47/47 | **built** 41/47, read back 47/47 | **built** 47/47, read back 47/47 | read back 47/47 | read back 47/47 | untested | - | - |
 | F.A.K.K. 2 | **built** 30/30, read back 30/30 | **built** 27/30, read back 30/30 | **built** 30/30, read back 30/30 | read back 30/30 | read back 30/30 | untested | - | - |
-| Enemy Territory | **built** 5/6, read back 6/6 | read back 6/6 | **built** 5/6, read back 6/6 | read back 6/6 | read back 6/6 | untested | - | - |
-| Jedi Academy | **built** 51/57, read back 57/57 | read back 54/57 | **built** 54/57, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
-| Doom 3 BFG | **built** 59/60, read back 60/60 | **built** 17/31 so far, read back 60/60 | **built** 60/60, read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
-| Call of Duty | **built** 36/49, read back 49/49 | read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
+| Enemy Territory | **built** 5/6, read back 6/6 | **built** 0/6, read back 6/6 | **built** 5/6, read back 6/6 | read back 6/6 | read back 6/6 | untested | - | - |
+| Jedi Academy | **built** 51/57, read back 57/57 | **built** 24/57, read back 54/57 | **built** 54/57, read back 56/57 | read back 57/57 | read back 57/57 | untested | - | - |
+| Doom 3 BFG | **built** 59/60, read back 60/60 | **built** 34/60, read back 60/60 | **built** 60/60, read back 59/60 | read back 58/60 | read back 59/60 | untested | - | - |
+| Call of Duty | **built** 36/49, read back 49/49 | **built** 9/49, read back 49/49 | **built** 49/49, read back 49/49 | read back 49/49 | read back 48/49 | untested | - | - |
 | Unreal 3 (CrimeCraft) | read back 211/218 | read back 211/218 | **built** 208/218, read back 211/218 | read back 211/218 | read back 199/218 | untested | - | - |
 | CoD 4, Black Ops | - | - | - | - | - | - | - | - |
 | S.T.A.L.K.E.R. | **built** 15/30 | entities only 30 | **built** 27/30, with models | entities only 30 | entities only 30 | untested | - | - |
@@ -65,9 +65,7 @@ does not count as equal; the section below lists those.
 | Jedi Academy | Quake 3 family | `siege_hoth` | 2 faces off by 5.4 texels |
 | Call of Duty | Unreal 3 | `dam` | 2 sides moved by 0.02 units |
 | Doom 3 BFG | Doom 3 | `comm1`, `d3ctf3` | 13 faces whose texture the author repeats thousands of times. `comm1` also fails for the Quake 3 family |
-| Doom 3 BFG | GoldSrc | 14 of 31 | most have more moving objects than the compiler takes (`MAX_MAP_MODELS`) |
-| F.A.K.K. 2 | GoldSrc | `cliff1`, `swamp3`, `under` | more collision nodes than the format holds (`MAX_MAP_CLIPNODES`) |
-| GoldSrc | GoldSrc | `rocket_frenzy` | the same limit: its solids are rebuilt, not the author's |
+| all but Quake 3 | GoldSrc | 109 | limits of the format and of its compiler: collision nodes, vertices, planes, moving objects, or the size of the world |
 | Doom 3 BFG | Unreal 3 | `d3xpdm3` | one face with a stretched texture |
 
 ## What each target cannot hold

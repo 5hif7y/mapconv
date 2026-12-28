@@ -142,3 +142,18 @@ test_a_solid_no_engine_reaches_is_left_out :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(doc.world.brushes), 1)
 	testing.expect_value(t, doc.world.brushes[0], 0)
 }
+
+@(test)
+test_a_map_off_center_is_moved_for_goldsrc :: proc(t: ^testing.T) {
+	doc := ir.init_document(.Quake3_MAP, frame_of(.Quake3_MAP))
+	d := diag.init()
+	b := ir.make_brush("b", .Add)
+	for n in ([]geom.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+		append(&b.faces, ir.make_face({n, geom.dot(n, geom.Vec3{40000, 0, 0}) + 64}, ir.default_tex_projection(), "wall"))
+	}
+	ir.derive_windings(&b)
+	append(&doc.world.brushes, ir.add_brush(&doc, b))
+	center_world(&doc, &d, GOLDSRC_HALF)
+	low, high := world_bounds(&doc)
+	testing.expect(t, abs(low.x + high.x) < 128 && low.y == -64)
+}
