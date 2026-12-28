@@ -113,6 +113,7 @@ prepare_brush :: proc(b: ^ir.Brush, dg: ^diag.Diagnostics, name: string) -> (Pre
 	planes := ir.brush_planes(b)
 	defer delete(planes)
 	bounds := geom.aabb_expand(ir.brush_bounds(b), 1)
+	usable := 0
 	for &face, index in b.faces {
 		winding := face.winding
 		if len(winding) < 3 {
@@ -122,15 +123,15 @@ prepare_brush :: proc(b: ^ir.Brush, dg: ^diag.Diagnostics, name: string) -> (Pre
 			}
 		}
 		if len(winding) < 3 {
-			diag.warn(
-				dg,
-				"t3d.brush-dropped",
-				"brush dropped: one of its faces has no usable polygon after evaluation",
-				name,
-			)
-			return prepared, false
+			// A plane that does not touch the solid has nothing to write.
+			continue
 		}
 		prepared.windings[index] = winding[:]
+		usable += 1
+	}
+	if usable < 4 {
+		diag.warn(dg, "t3d.brush-dropped", "brush dropped: fewer than four of its sides have a polygon", name)
+		return prepared, false
 	}
 	return prepared, true
 }
@@ -252,6 +253,9 @@ write_brush_block :: proc(
 	}
 	write_line(w, indent + 1, "Begin PolyList")
 	for &face, index in b.faces {
+		if len(prepared.windings[index]) < 3 {
+			continue
+		}
 		write_polygon(w, indent + 2, &face, prepared.windings[index])
 	}
 	write_line(w, indent + 1, "End PolyList")

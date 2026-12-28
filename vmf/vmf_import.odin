@@ -163,21 +163,8 @@ import_solid :: proc(n: ^Node, doc: ^ir.Document, d: ^diag.Diagnostics, path: st
 
 	// Evaluate the windings once, from the authored planes. The result is marked
 	// as derived so no exporter treats it as authored geometry.
-	planes := ir.brush_planes(&brush)
-	defer delete(planes)
-	bounds := geom.Aabb{}
-	if len(brush.faces) > 0 {
-		points := make([dynamic]geom.Vec3, 0, len(brush.faces) * 3)
-		for f in brush.faces {
-			a, b, c := geom.plane_points(f.plane)
-			append(&points, a, b, c)
-		}
-		bounds = geom.aabb_expand(geom.aabb_from_points(points[:]), 1)
-		delete(points)
-	}
-	for &face, i in brush.faces {
-		face.winding = geom.brush_face_winding(planes[:], i, bounds)
-		face.winding_source = .Derived
+	ir.derive_windings(&brush)
+	for &face in brush.faces {
 		import_dispinfo(&face, d, object)
 		if len(face.winding) < 3 {
 			diag.warn(d, "vmf.face-clipped-away", "face does not survive clipping against the other side planes", object)

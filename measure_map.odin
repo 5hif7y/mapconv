@@ -71,8 +71,13 @@ verify_map :: proc(path: string, data: []u8) -> Verify_Report {
 		return report
 	}
 	b := strings.builder_make()
-	for format in ([]ir.Format{.Quake3_MAP, .Valve_220, .Doom3_MAP}) {
-		r := quake.round_trip(&doc, format)
+	formats := []ir.Format{.Quake3_MAP, .Valve_220, .Doom3_MAP}
+	if doc.metadata.format == .Source_VMF || doc.metadata.format == .Unreal_T3D {
+		// These two have features the others lack: each answers for itself.
+		formats = {doc.metadata.format}
+	}
+	for format in formats {
+		r := convert.round_trip(&doc, format)
 		bad := r.bad_planes + r.bad_textures + r.lost + int(r.unreadable)
 		report.entries += r.faces
 		report.failed += bad

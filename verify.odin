@@ -242,7 +242,8 @@ verify_one :: proc(path: string) -> (report: Verify_Report, ok: bool) {
 		}
 		return verify_bsp(path, data), true
 	}
-	if strings.equal_fold(filepath.ext(path), ".map") {
+	extension := filepath.ext(path)
+	if strings.equal_fold(extension, ".map") || strings.equal_fold(extension, ".vmf") || strings.equal_fold(extension, ".t3d") {
 		data, read_err := os.read_entire_file(path, context.allocator)
 		if read_err != nil {
 			return Verify_Report{path = path, kind = "map", failed = 1, detail = strings.clone("the file could not be read")}, true
@@ -274,7 +275,7 @@ walk_verifiable :: proc(dir: string, out: ^[dynamic]string) {
 		}
 		extension := filepath.ext(path)
 		switch extension {
-		case ".vpk", ".VPK", ".bsp", ".BSP", ".map":
+		case ".vpk", ".VPK", ".bsp", ".BSP", ".map", ".vmf", ".t3d":
 			append(out, path)
 		case:
 			delete(path)
